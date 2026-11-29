@@ -1,8 +1,8 @@
 {
   "name": "prescreen",
   "displayName": "Menelaus Pre-Screen",
-  "version": "0.3.4",
-  "description": "Commercial-loan pre-screen from the deal mailbox, in a side pane: documents read by IDP right after collection, the figures that need the RM on their pages, cross-checks, quick spread, policy fit, structure and the pre-screen memo.",
+  "version": "0.4.0",
+  "description": "Commercial-loan pre-screen from the deal mailbox, in the chat: documents read by IDP right after collection, the figures that need the RM with the review link to their pages, cross-checks, quick spread, policy fit, structure and the pre-screen memo.",
   "author": {
     "name": "PythonRPA"
   },
@@ -34,6 +34,5 @@
       "description": "Recorded as the actor on every decision you make",
       "default": "Elena Brooks"
     }
-  },
-  "types": "./types/index.d.ts"
+  }
 }

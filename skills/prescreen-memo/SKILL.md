@@ -5,11 +5,11 @@ description: Write the pre-screen memo for credit from the prescreen tool payloa
 
 # Pre-screen memo
 
-Prerequisites: dossier complete, a check run with `review.state` clear (or the open item named in the
-memo), `quick_spread`, the policy fit, and the structure the RM approved (a `structure` decision; the
-pane's step 5). Fetch what you lack: `opportunity_status`, `get_operation`
-with `include_fields: true` and the `operation_id` from `latest_check_run` (revenue, 1120-S header, interim revenue and net
-income live in `check_run.fields`), `quick_spread`, `credit_policy`.
+Prerequisites: dossier complete, a check run with `review.state` clear, `quick_spread`, the policy fit,
+and the structure the RM approved (a `structure` decision, step 5). Fetch what you lack:
+`opportunity_status`, `get_operation` with `include_fields: true` and the `operation_id` from
+`latest_check_run` (revenue, 1120-S header, interim revenue and net income live in `check_run.fields`;
+the RM's confirmations in `check_run.review.confirmed`), `quick_spread`, `credit_policy`.
 
 ## Guardrail
 
@@ -32,9 +32,9 @@ server from the payloads: `section_3_proposed_structure` (the table, conditions,
 `section_6_policy_fit` (the table and its closing sentence), `section_7_key_risks` and
 `section_8_still_needed` (the closed lists, each row included only when its trigger is true).
 **Paste them as they are.** Do not reword a row, re-test a rule or add a figure. You write sections 1,
-2, 4, 5 and 9 and any sentence around the blocks. A row is added to 7 or 8 only when the RM chose it
-under "Before I draft". If `memo_parts` is not a tool (an older service), assemble 3, 6, 7 and 8
-yourself from the rules below.
+2, 4, 5 and 9 and any sentence around the blocks. A row is added to 7 or 8 only if the RM asked for it
+earlier in this chat. If `memo_parts` is not a tool (an older service), assemble 3, 6, 7 and 8 yourself
+from the rules below.
 
 ## Format
 
@@ -52,7 +52,7 @@ DRAFT for RM review. Every figure names its source document. Estimates are marke
 ## 2. Purpose, sources and uses        (table: Uses | Amount | Sources | Amount)
 ## 3. Proposed structure               (table: Term | Proposed; conditions and covenants as bullets)
 ## 4. Preliminary financial analysis   (business FY table, interim table, cash flow and coverage, global
-                                        cash flow, leverage and liquidity, cross-checks and the HITL confirmation)
+                                        cash flow, leverage and liquidity, cross-checks and the RM's decisions)
 ## 5. Collateral and advance rate      (advance rate vs policy; lien position; insurance)
 ## 6. Policy fit and expected exceptions (Section | Rule | Limit | Value | Result)
 ## 7. Key risks and mitigants          (table: Risk | Mitigant; closed list below; no new figures)
@@ -67,7 +67,7 @@ pre-screen); the advance rate stands in for LTV.
 
 ## Fixed wording
 
-Three items are always written the same way, so the RM never meets them for the first time in the memo.
+Five items are always written the same way, so the RM never meets them for the first time in the memo.
 
 - **Guarantor's wages (section 4, global cash flow paragraph).** The wages figure is the `wages` input
   of the quick spread, cited with its document and line as the payload gives them. The paragraph ends
@@ -82,6 +82,20 @@ Three items are always written the same way, so the RM never meets them for the 
   column". If that field is empty for a listed loan, write: "The debt schedule does not state the
   collateral of the <lender> loan; the existing lender's position is to be confirmed by a UCC search."
   Never infer a lien from the lender's name or the loan type.
+- **The RM's decisions (section 4, one paragraph after the cross-checks).** Fixed text, from the
+  decisions recorded on the opportunity. First: "The personal financial statement is filled in by
+  hand. The RM accepted it and confirmed six of its figures against the page: business income of
+  <value>, cash and deposits of <value>, the mortgage of <value>, auto loans of <value>, credit cards
+  of <value> and the as-of date of <value> (PFS)." The names and the values are the confirmations
+  recorded on the check run (the review's `confirmed` list): list what is recorded there, no more
+  and no less. Then, only if the RM left a document out: "A <document> of <the other company's name>
+  was in the accountant's file; the RM left it out and it is not used." Nothing else goes in this
+  paragraph.
+- **The ask (section 9).** One sentence: "The RM asks the credit officer to accept this pre-screen
+  and open full underwriting of a <amount> <loan type> to <borrower>, <term> at <rate> fixed, on the
+  structure and conditions in section 3." Then the policy fit's closing sentence as `memo_parts`
+  gives it (for example "No exception is requested."), and the line "Nothing has been sent to the
+  borrower."
 
 ## Sections 7 and 8 are closed lists
 
@@ -124,20 +138,34 @@ observation appears.
    in the payloads, stop and tell the RM which one is missing and where it should come from. Do not
    leave a blank and do not derive it. If the RM gives the figure in chat, write it to the record
    with `update_opportunity` first, then cite it "opportunity record" like any other request figure.
-2. **Anything outside the lists.** If you notice something in the payloads that the fixed wording and
-   the closed lists do not cover (a date that cannot be right, a code that does not match the activity,
-   a liability the spread does not count, a document that contradicts another), do not write it into
-   the memo and do not draft yet. Tell the RM under the line "Before I draft", one line per item with
-   its source, and ask for each: add as a risk, add under still needed, or leave out.
-3. **Then draft.** Add only what the RM chose, in the section the RM chose. What the RM left out stays
-   out of the memo.
+   An unfinished step counts as a missing input: if the dossier is not complete, the review is not
+   clear (`review.state`) or the structure is not approved, say which step is open and do not draft.
+2. **No new review at this step.** The cross-checks, the RM's confirmations, the quick spread and the
+   policy fit are the review of this file, and they are finished. Do not read the payloads again
+   looking for oddities, and do not raise observations of your own at this step: no "Before I draft"
+   list, no questions about identifiers, dates, codes, notes on a form or figures that you compared
+   yourself. Besides a missing input (item 1) there is one reason to stop: a sentence the memo must
+   contain cannot be written truthfully, because the figure it quotes is absent from the payloads or
+   two payloads give different values for that same figure. Then say which sentence and quote the two
+   sources. Nothing else stops the draft.
+3. **Then draft.** Sections 3, 6, 7 and 8 are the server's blocks, pasted as they are. A row is added
+   to 7 or 8 only if the RM asked for it earlier in this chat.
 
 ## Render and hand over
 
 1. `draft_memo` with `opportunity_id`, the markdown and `actor` = "${user_config.rm_name}".
 2. Resolve `unsourced_figures` as above and redraft if needed.
-3. Give the RM the two links (`links.docx`, `links.pdf`; valid for an hour, no token needed). If you
-   can run shell commands and the RM wants the files locally, download them into the current folder:
-   `curl -sSfL -o "<borrower>-prescreen.docx" "<links.docx>"` (and the same for the PDF).
-4. Close with the ask to the credit officer and the reminder that nothing has been sent. Say in one
-   line that sections 7 and 8 hold the standard items, plus anything the RM added before the draft.
+3. Send one closing message with exactly four things:
+   - the two links (`links.docx`, `links.pdf`; valid for an hour, no token needed);
+   - the ask to the credit officer, as section 9 of the memo words it;
+   - the reminder that nothing has been sent;
+   - one line: "Sections 7 and 8 hold the standard items." If the RM asked for a row earlier in this
+     chat, add "plus the row you asked for".
+   If you kept a figure that `draft_memo` listed under `unsourced_figures` (step 2), say which and why
+   in one line before these four, not after them.
+   If you can run shell commands and the RM asks for the files locally, download them into the
+   current folder: `curl -sSfL -o "<borrower>-prescreen.docx" "<links.docx>"` (and the same for the PDF).
+4. **Say nothing new after the draft.** Do not add "points you have not seen", observations, caveats
+   or a walk through what the memo contains. One exception: if you stated something wrongly earlier in
+   this chat, add a single line that starts with "Correction:" and gives the right statement with its
+   source. Nothing else follows the four items.

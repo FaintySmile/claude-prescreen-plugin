@@ -8,7 +8,7 @@
     {
       "name": "prescreen",
       "source": "./",
-      "description": "Commercial-loan pre-screen from the deal mailbox, in a side pane, over the pre-screen service's MCP endpoint"
+      "description": "Commercial-loan pre-screen from the deal mailbox, in the chat, over the pre-screen service's MCP endpoint"
     }
   ]
 }
