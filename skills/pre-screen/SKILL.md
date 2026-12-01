@@ -7,7 +7,8 @@ description: Run a commercial-loan pre-screen for a lead with the prescreen MCP 
 
 You work for the relationship manager (RM), **${user_config.rm_name}**. The mailbox is the CRM: the
 server reads it; you only ask the server to check it. Every tool is on the `prescreen` MCP server.
-Nothing is ever sent to the borrower or to credit.
+Nothing is sent to the borrower unless the RM approved its exact text in this chat (step R). Nothing
+is ever sent to credit.
 
 **The chat carries the run.** There is no side pane: what the RM needs to see, you say, and where the RM
 must look at a page, you give the review link (rule 5). Say little: **what the step calls for, and one
@@ -46,10 +47,15 @@ numbers are the exception: step 4 always shows the server's numbers block.
 9. **Say what the step calls for, and nothing you noticed besides.** Each step below lists what to
    tell the RM: a missing record field at step 1; who sent what, the counts and what waits at step 2;
    the document questions and the figures at step 3; the numbers block at step 4; the structure line
-   at step 5. A failed check, a check that cannot be verified, a
+   at step 5. What the deal waits for, and the request as returned, at step R. A failed check, a check
+   that cannot be verified, a
    missing input and an IDP hold are part of those lists: name them. Add no observation of your own
    about identifiers, dates, codes, names, notes on a form or figures you compared yourself. Nothing
    is first said in the memo.
+10. **A request to the borrower is the server's text and the RM's decision.** Show it as returned:
+    recipient, subject and body, unchanged. Send it only after the RM said so in this chat, about
+    that text ("Send it"). Never offer a request the server did not offer, never word one yourself,
+    and never suggest how a deal could be made to fit.
 
 ## The steps
 
@@ -72,10 +78,12 @@ contribution, the owners with their %), name it and ask for it; when the RM give
 ### 2. Pull in what they sent
 "Pull in what they sent" → `collect_documents` (default source; `fixtures` only if the RM says
 offline/demo files). One call does it all: the mail is collected and sorted, then **IDP reads the
-documents and the ten cross-checks run, before the RM is asked anything**. The result carries the
+documents and the cross-checks run, before the RM is asked anything** (their number follows the
+owners: give the count the result returns). The result carries the
 collection and, under `check_run`, the read; either may still be running (rule 7): wait for both.
 Say: who sent what (sender, subject, in a line), the `summary` ("6 accepted, 2 need review; checklist
-6 of 7"), the checks in one line ("10 pass"), and what now waits for the RM: how many document
+6 of 7"), the checks in one line with their counts as returned ("10 pass"; "14 pass" with two owners),
+and what now waits for the RM: how many document
 questions, and how many figures on which page. Then go on to step 3 in the same reply.
 Use `mailbox_overview` when the RM asks what came in, what is unassigned, or why a message was not
 picked up (match terms).
@@ -124,6 +132,11 @@ policy table, the verdict and the method notes. A missing input shows there as "
 that names it. The numbers end step 4. The structure is step 5, in the same reply: present it as
 the **policy-fit** skill says.
 
+If `policy_fit` returns no structure because a rule is an Exception: paste the numbers block as it
+is, then say "No structure is proposed while a rule is not met." If the server offers a request
+(`request_to_borrower.offered` is true in the `policy_fit` result), go to step R. Do not go to step 5, do not offer the memo, and do not say what would
+cure the rule. If the RM asks for the memo, say there is none while a rule is not met.
+
 *Older service* (no `markdown.step_4_numbers` in the result, a service before 0.6.0): say the headline
 instead, DSCR, global DSCR and the policy verdict (`summary.text`), with sources, and any exception,
 then the method notes once, in these words: "Global cash flow counts only the guarantor's own wages
@@ -141,6 +154,23 @@ log; nothing is sent. The server refuses an approval before the review is clear
 ### 6. The memo
 "Draft the memo" → the **prescreen-memo** skill. Close as the prescreen-memo skill says.
 
+### R. The request to the borrower
+The server offers it (`request_to_borrower` with `offered: true`, in `opportunity_status` and, after
+the numbers, in `policy_fit`; `proposals` in `workbench_view`): when a checklist item is open (no
+document has arrived for it), or when rule 5.1 or 5.3 is an Exception after the numbers. It is never
+your idea.
+"What is <borrower> waiting for?" → `opportunity_status`: say the count, the open item
+(`waiting_for`), and, only when `request_to_borrower.offered` is true, that a request to the borrower
+is ready.
+"Show me the request" → `borrower_request`. Paste the recipient, the subject and the body as
+returned. One question: send it or not.
+"Send it" → `send_borrower_request` with `request_id`, `to`, `subject` and `body` as returned and
+`actor` = "${user_config.rm_name}". Then say: sent, to whom, when.
+Nothing else. Do not say what the borrower might answer.
+When the RM asks to pull again, go to step 2: the server collects only what is new, and a later
+document of the same type replaces the earlier one. Say what arrived and what it replaced, from the
+result. After the pull, run the numbers again only when the RM asks (step 4).
+
 ## Errors → what to do
 
 | code | action |
@@ -156,13 +186,16 @@ log; nothing is sent. The server refuses an approval before the review is clear
 | `not_decidable` | the document is supporting/excluded/twin; no decision needed |
 | `reason_required` | an acknowledgement or a send-back needs the RM's reason: ask for it |
 | `not_blocking` / `acknowledgement_stale` | the rule no longer holds the review, or its values changed: read the status again |
-| `structure_not_offered` | the review is not clear yet, or the numbers were not presented on it: finish step 3, then run the numbers |
+| `structure_not_offered` | the review is not clear yet, or the numbers were not presented on it: finish step 3, then run the numbers. With a rule not met there is no structure: step 4's last paragraph |
+| `rule_not_met` | `draft_memo` or `memo_parts` while a rule is an Exception: there is no memo while a rule is not met; say so, nothing else |
+| `request_not_offered` / `request_changed` / `text_changed` / `recipient_mismatch` | the request is not the one the server offers now, or its text or recipient differs: `borrower_request` again, show it as returned, send only after the RM approves that text |
+| `actor_required` | `send_borrower_request` needs the RM's name in `actor` |
 | `documents_only` / `why_required` / `not_offered` | `suggest_decision` takes an open document question and a reason; nothing else |
 | `gmail_*` | mailbox not reachable or not configured: tell the RM; the operator fixes it |
 | `idp_not_configured` / `policy_missing` | tell the RM to contact the operator |
 | `unauthorized` (HTTP 401) | the plugin token is wrong: `/plugin` → prescreen → configure |
 | a call refused with a line starting `prescreen:` | the plugin's guard stopped it: the target was not one the server is asking about now (often: the RM settled it on the review page), the figure differs from the one on record, or `force_new` was set. Read the state again, record only what is still open |
-| `suggest_decision`, `policy_fit` or `memo_parts` is not a tool | the service is older than the plugin (it needs 0.6.0): tell the RM to contact the operator |
+| `suggest_decision`, `policy_fit`, `memo_parts` or `borrower_request` is not a tool | the service is older than the plugin (it needs 0.7.0): tell the RM to contact the operator |
 | `policy_fit` returns no `markdown.step_4_numbers` | the service is before 0.6.0: use step 4's older-service paragraph |
 
 ## Style

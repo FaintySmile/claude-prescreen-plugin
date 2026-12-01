@@ -6,6 +6,8 @@
 //   settled (on the review page, say) is refused, so nothing is recorded twice.
 // - `run_checks` with `force_new` is refused: a second upload to IDP is the RM's call, not the assistant's.
 // - Decisions and changes are recorded under the RM's configured name, whatever the model typed.
+// - `send_borrower_request` runs only for the request the server offers now, with its text unchanged and the
+//   recipient the server named; anything else is refused before it reaches the server (Dec 1, 2026).
 //
 // A weaker model changes none of it.
 import type { EngineInterface, Register } from 'claude-code'
@@ -13,7 +15,7 @@ import type { EngineInterface, Register } from 'claude-code'
 // the server's tools, under either name the session may list them by: the plugin's own server
 // (mcp__plugin_prescreen_prescreen__*) or one added with `claude mcp add prescreen`
 const TOOL = /^mcp__(?:plugin_prescreen_)?prescreen__([a-z_]+)$/
-const SETS_ACTOR = new Set(['record_decision', 'update_opportunity', 'draft_memo', 'review_link'])
+const SETS_ACTOR = new Set(['record_decision', 'update_opportunity', 'draft_memo', 'review_link', 'send_borrower_request'])
 
 type Engine = EngineInterface
 type Json = Record<string, any>
@@ -100,6 +102,24 @@ async function offered($: Engine, id: string): Promise<Offers | null> {
   }
 }
 
+// The request to the borrower the server offers now (its exact text), or why there is none. null: unreadable.
+async function offeredRequest($: Engine, id: string): Promise<Json | null> {
+  const server = await findServer($)
+  if (!server) return null
+  try {
+    return await ask($, server.name, 'borrower_request', { opportunity_id: id })
+  } catch {
+    return null
+  }
+}
+
+// the address in "Name <a@b.example.com>" or a bare address
+const address = (v: unknown): string => {
+  const s = String(v ?? '').trim()
+  const m = /<([^>]+)>/.exec(s)
+  return (m?.[1] ?? s).trim().toLowerCase()
+}
+
 export const register: Register = (on, options) => {
   const rm = typeof options.rm_name === 'string' ? options.rm_name.trim() : ''
 
@@ -134,13 +154,29 @@ export const register: Register = (on, options) => {
         }
       }
     }
+    if (tool === 'send_borrower_request' && id) {
+      const offer = await offeredRequest($, id)
+      if (!offer) {
+        return { deny: 'prescreen: the request could not be read back from the server, so it was not recorded as sent. Try again in a moment.' }
+      }
+      if (offer.offered !== true || String(args.request_id ?? '') !== String(offer.request_id ?? '')) {
+        return { deny: 'prescreen: that is not the request the server offers now. Read borrower_request again and show the RM its text as returned; record it as sent only after the RM approves that text.' }
+      }
+      const changed = (['subject', 'body'] as const).filter(k => args[k] !== undefined && args[k] !== null && args[k] !== offer[k])
+      if (changed.length) {
+        return { deny: `prescreen: the ${changed.join(' and ')} differ${changed.length > 1 ? '' : 's'} from the text the server returned. The RM approves the text as returned, unchanged.` }
+      }
+      if (args.to !== undefined && args.to !== null && address(args.to) !== address(offer.to?.email)) {
+        return { deny: `prescreen: a request goes to the borrower on record (${String(offer.to?.email)}) only.` }
+      }
+    }
     // decisions and changes are recorded under the RM's configured name, whatever the model typed
     const input = rm && SETS_ACTOR.has(tool) && args.actor !== rm ? ({ ...e, actor: rm } as typeof e) : e
     return next(input)
   }).catch(($, e, next) => {
     if (next.called) return next(e)
     // a guard that broke must not wave a decision through
-    return /__(record_decision|run_checks)$/.test(String(e.tool)) && TOOL.test(String(e.tool))
+    return /__(record_decision|run_checks|send_borrower_request)$/.test(String(e.tool)) && TOOL.test(String(e.tool))
       ? { deny: 'prescreen: the decision guard failed, so nothing was recorded. Try again in a moment.' }
       : next(e)
   })

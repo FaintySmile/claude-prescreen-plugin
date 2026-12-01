@@ -19,11 +19,16 @@ carries its own heading, so add none. Nothing comes before it, and nothing after
 (the value meeting `limit_text`), each "Cannot test" with its `missing`, and say plainly when no
 exception is needed. A "Condition" (rule 7.2) is not an exception: it becomes a closing condition.
 
+Only when `policy_fit` returns a structure. If it returns none (a rule is an Exception), print no
+Step 5 heading and ask for no approval: follow the pre-screen skill, step 4.
+
 **Step 5.** Print the heading `## Step 5 · Structure and pricing` in the chat, so both steps show at
 the same level.
 - `structure.one_line`, quoted as returned, on one line: do not split it into bullets or reword it;
   then the rate walk's result (`guidance_pct`, `within_rm_authority`; if `not_evaluated` lists an adder, say the guidance could not be walked and name
   it) and `structure.approval.text`, each with its section. Name any of `structure.estimates`.
+  When the requested rate differs from the guidance, say both, the difference in basis points, and
+  whether it is within the RM's authority, as returned (`structure.rate.against_guidance`).
 - End with one question: approve the structure or send it back. The RM's answer is recorded as the
   pre-screen skill's step 5 says.
 

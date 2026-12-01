@@ -59,7 +59,7 @@ DRAFT for RM review. Every figure names its source document. Estimates are marke
 ## 8. Still needed for full underwriting (bullets; closed list below)
 ## 9. The ask
 
-Nothing has been sent to the borrower.
+<the sentence on what was sent, as memo_parts returns it>
 ```
 
 Nine sections, in this order. Relationship value is left out (no bank relationship data in the
@@ -67,13 +67,15 @@ pre-screen); the advance rate stands in for LTV.
 
 ## Fixed wording
 
-Five items are always written the same way, so the RM never meets them for the first time in the memo.
+These items are always written the same way, so the RM never meets them for the first time in the memo.
 
 - **Guarantor's wages (section 4, global cash flow paragraph).** The wages figure is the `wages` input
   of the quick spread, cited with its document and line as the payload gives them. The paragraph ends
   with: "Only the guarantor's own wages are counted (policy 5.3); the wages of a spouse who is not a
   guarantor are left out." Say nothing more about the spouse, quote no wages figure from the Form 1040,
-  and name no regulation.
+  and name no regulation. With several guarantors (`global_cash_flow.guarantors` in the quick spread),
+  give each guarantor's wages with Form 1125-E, line 1, column (f) as the source, name the personal debt
+  service as an estimate, and end with: "Only the guarantors' own wages are counted (policy 5.3)."
 - **Borrower's contribution (sections 2 and 3).** The amount comes from the opportunity record
   (`request.borrower_contribution`), cited "opportunity record". It is never worked out from the
   equipment cost and the loan.
@@ -82,20 +84,34 @@ Five items are always written the same way, so the RM never meets them for the f
   column". If that field is empty for a listed loan, write: "The debt schedule does not state the
   collateral of the <lender> loan; the existing lender's position is to be confirmed by a UCC search."
   Never infer a lien from the lender's name or the loan type.
-- **The RM's decisions (section 4, one paragraph after the cross-checks).** Fixed text, from the
-  decisions recorded on the opportunity. First: "The personal financial statement is filled in by
-  hand. The RM accepted it and confirmed six of its figures against the page: business income of
-  <value>, cash and deposits of <value>, the mortgage of <value>, auto loans of <value>, credit cards
-  of <value> and the as-of date of <value> (PFS)." The names and the values are the confirmations
-  recorded on the check run (the review's `confirmed` list): list what is recorded there, no more
-  and no less. Then, only if the RM left a document out: "A <document> of <the other company's name>
-  was in the accountant's file; the RM left it out and it is not used." Nothing else goes in this
-  paragraph.
+- **The RM's decisions (section 4, one paragraph after the cross-checks).** The paragraph stays fixed
+  text, from the decisions and the requests recorded on the opportunity. In this order:
+  1. Only if the RM accepted a hand-written PFS: "The personal financial statement is filled in by
+     hand. The RM accepted it and confirmed six of its figures against the page: business income of
+     <value>, cash and deposits of <value>, the mortgage of <value>, auto loans of <value>, credit
+     cards of <value> and the as-of date of <value> (PFS)." The names and the values are the
+     confirmations recorded on the check run (the review's `confirmed` list): list what is recorded
+     there, no more and no less.
+  2. Only if the RM left a document out: "A <document> of <the other company's name> was in the
+     accountant's file; the RM left it out and it is not used."
+  3. If no document question was asked and no figure was confirmed: "No document needed the RM's
+     decision and no figure needed confirming."
+  4. For each request to the borrower, its sentence as `memo_parts` returns it
+     (`requests_to_borrower`, also `markdown.section_4_requests`): an open item ("On <date> the RM
+     asked the borrower for …; it arrived on <date> (opportunity record).") or a rule not met ("On
+     <date> the RM asked the borrower whether the debt schedule as of <date> was current. On that
+     schedule, coverage was … (request of <date>). The borrower sent … (opportunity record).").
+  Nothing else goes in this paragraph. The memo's tables and its other sentences use the figures of
+  the current documents only; the one place an earlier pass appears is the sentence of item 4.
 - **The ask (section 9).** One sentence: "The RM asks the credit officer to accept this pre-screen
   and open full underwriting of a <amount> <loan type> to <borrower>, <term> at <rate> fixed, on the
   structure and conditions in section 3." Then the policy fit's closing sentence as `memo_parts`
-  gives it (for example "No exception is requested."), and the line "Nothing has been sent to the
-  borrower."
+  gives it (for example "No exception is requested."), and the sentence on what was sent, as
+  `memo_parts` gives it (`sent_to_borrower`: "Nothing has been sent to the borrower." when nothing
+  was; "Sent to the borrower: one request, on <date>, approved by <RM>. Nothing else has been sent."
+  after a request).
+- **No memo while a rule is not met.** `memo_parts` and `draft_memo` refuse (`rule_not_met`) while a
+  policy rule is an Exception: say there is no memo while a rule is not met, and nothing else.
 
 ## Sections 7 and 8 are closed lists
 
@@ -109,7 +125,8 @@ Section 7, key risks and mitigants:
 | The advance is at the policy limit | the advance rate result is "At the limit" (policy 4.2) | the borrower's contribution against cash on the interim balance sheet |
 | An existing lender holds a blanket lien on business assets | a loan's `debt_schedule.loan_N_collateral` field names a blanket lien or all business assets | purchase-money first lien on the financed equipment, filed within 20 days of delivery; the bank's blanket lien is second and valued as such |
 | The collateral of an existing loan is not stated | the debt schedule lists a loan and its `debt_schedule.loan_N_collateral` field is empty | purchase-money first lien on the financed equipment, filed within 20 days of delivery; the existing lender's position to be confirmed by a UCC search |
-| One owner runs the company | the opportunity has a single owner | unlimited personal guaranty; guarantor liquidity (quick spread) |
+| One owner runs the company | the opportunity has a single owner (not with two owners or more) | unlimited personal guaranty; guarantor liquidity (quick spread) |
+| A loan on the debt schedule was paid | the current debt schedule lists a loan with no balance and no payment | the bank statement showing the payment and a UCC search before funding (policy 9.1); the evidence is the lender's letter, which states no amount, and the borrower's own schedule |
 | The PFS is hand-filled | the PFS document has `handwritten: true` | the PFS totals checks pass; the hand-written figures in use were confirmed by the RM against the page |
 | IDP held back a rule the RM went on despite | `review.idp_acknowledged` lists it | the RM's acknowledgement and reason, as recorded; the check stays failed |
 | Personal debt service is estimated from balances | `quick_spread` marks it as estimated | the global DSCR; actual payments to be obtained in underwriting |
@@ -121,8 +138,9 @@ Section 8, still needed for full underwriting:
 - the prior-year Form 1120-S and Form 1040, when the file holds one tax year;
 - statements of the personal debts on the PFS with their monthly payments, when personal debt service
   is estimated;
+- the bank statement that shows the payoff, when the current debt schedule lists a paid loan;
 - a UCC search on the borrower, when the debt schedule lists an existing loan; with it, the collateral
-  of that loan, when the debt schedule does not state it;
+  of that loan, when the debt schedule does not state it, and the release of a paid lender's filing;
 - the final vendor invoice and the delivery date, for an equipment loan;
 - evidence of insurance on the new equipment with the bank as loss payee, for an equipment loan;
 - an updated PFS if it is older than the policy 7.2 limit at closing;
@@ -158,7 +176,7 @@ observation appears.
 3. Send one closing message with exactly four things:
    - the two links (`links.docx`, `links.pdf`; valid for an hour, no token needed);
    - the ask to the credit officer, as section 9 of the memo words it;
-   - the reminder that nothing has been sent;
+   - the sentence on what was sent, as `memo_parts` gives it;
    - one line: "Sections 7 and 8 hold the standard items." If the RM asked for a row earlier in this
      chat, add "plus the row you asked for".
    If you kept a figure that `draft_memo` listed under `unsourced_figures` (step 2), say which and why

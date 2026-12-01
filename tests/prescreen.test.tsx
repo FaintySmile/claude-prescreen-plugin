@@ -16,7 +16,7 @@ const SIX: [string, number | string][] = [
 ]
 const FIELD = (name: string) => ({ type: 'field', check_run_id: 'run_1', field: `pfs_primary.${name}`, confirmation_id: `cfm_${name}` })
 
-type Deal = { open: string[]; confirmed: string[]; down: boolean; noWorkbench?: boolean }
+type Deal = { open: string[]; confirmed: string[]; down: boolean; noWorkbench?: boolean; sent?: boolean }
 type Call = { server: string; tool: string; args: Record<string, any> }
 
 function workbench(d: Deal) {
@@ -41,7 +41,17 @@ function workbench(d: Deal) {
   }
 }
 
-const TOOLS = ['workbench_view', 'opportunity_status', 'record_decision', 'review_link', 'run_checks', 'update_opportunity', 'draft_memo'].map(name => ({
+// the request to the borrower the stand-in offers (Great Lakes' open item, as its sample)
+const REQUEST = {
+  offered: true,
+  kind: 'open_checklist_item',
+  request_id: 'req_2f253fef189ad24a',
+  to: { name: 'Sandra K. Villarreal', email: 'svillarreal@greatlakesprint.example.com', display: 'Sandra K. Villarreal <svillarreal@greatlakesprint.example.com>' },
+  subject: 'Great Lakes Print & Packaging - one document still needed',
+  body: 'Sandra,\n\nThank you for the documents you sent on December 9, 2026. ... Everything else on the list is in.\n\nThank you,\nElena\n',
+}
+
+const TOOLS = ['workbench_view', 'opportunity_status', 'record_decision', 'review_link', 'run_checks', 'update_opportunity', 'draft_memo', 'borrower_request', 'send_borrower_request'].map(name => ({
   name: `mcp__plugin_prescreen_prescreen__${name}`,
   description: name,
   mcp: true,
@@ -64,6 +74,7 @@ function server(on: On, d: Deal, calls: Call[], ran: Record<string, unknown>[]) 
     if (d.down) return { value: { content: [{ type: 'text', text: 'service unavailable' }], isError: true } }
     if (e.tool === 'workbench_view') return ok(workbench(d))
     if (e.tool === 'opportunity_status') return ok(workbench(d).opportunity)
+    if (e.tool === 'borrower_request') return ok(d.sent ? { offered: false, why: 'a reply is awaited' } : REQUEST)
     return { value: { content: [{ type: 'text', text: 'unknown tool' }], isError: true } }
   })
 }
@@ -165,6 +176,38 @@ test('force_new, an unreadable deal and the targets the server checks itself', O
   // other tools pass untouched
   const other = await $.tool.call({ tool: 'Bash', command: 'ls' })
   expect(other.deny).toBeUndefined()
+})
+
+test('a request to the borrower: only the offered text, unchanged, to the borrower on record, under the RM', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const SEND = 'mcp__plugin_prescreen_prescreen__send_borrower_request'
+  const GL = 'opp-great-lakes-2026-001'
+  const base = { tool: SEND, opportunity_id: GL, request_id: REQUEST.request_id, to: REQUEST.to.display, subject: REQUEST.subject, body: REQUEST.body }
+
+  const edited = await $.tool.call({ ...base, body: REQUEST.body.replace('Thank you,', 'Thanks,'), actor: 'Elena Brooks' })
+  expect(edited.deny).toContain('differs from the text the server returned')
+  const elsewhere = await $.tool.call({ ...base, to: 'Sandra <sandra@elsewhere.example.com>', actor: 'Elena Brooks' })
+  expect(elsewhere.deny).toContain('svillarreal@greatlakesprint.example.com')
+  const invented = await $.tool.call({ ...base, request_id: 'req_made_up', actor: 'Elena Brooks' })
+  expect(invented.deny).toContain('not the request the server offers now')
+  expect(ran.length).toBe(0)
+
+  // the offered text, unchanged: it goes through, under the RM's configured name
+  const ok = await $.tool.call({ ...base, actor: 'Claude' })
+  expect(ok.deny).toBeUndefined()
+  expect(ran.at(-1)?.actor).toBe('Elena Brooks')
+  // once sent, the server offers none: a second send is refused
+  d.sent = true
+  const again = await $.tool.call({ ...base, actor: 'Elena Brooks' })
+  expect(again.deny).toContain('not the request the server offers now')
+  // an unreadable server: nothing is recorded as sent
+  d.sent = false
+  d.down = true
+  const blind = await $.tool.call({ ...base, actor: 'Elena Brooks' })
+  expect(blind.deny).toContain('could not be read back')
+  expect(ran.length).toBe(1)
 })
 
 test('an older server without workbench_view: documents are checked, figures go to the server', OPTIONS, async ($, on) => {

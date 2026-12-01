@@ -5,14 +5,16 @@ MCP endpoint (`<service>/mcp`, streamable HTTP, bearer token). The service reads
 dossier, has IDP read the documents, runs the cross-checks, computes the quick spread and the policy fit, and
 renders the memo. **The chat carries the run**: there is no side pane (removed in 0.4.0). Where the RM must
 see a figure on its page, Claude gives the service's review link. The plugin carries the playbook as skills
-and a guard on decisions. No server code lives here.
+and a guard on decisions. No server code lives here. **Only what the RM approved has been sent**: a request
+to the borrower is the service's text, shown as returned and recorded as sent only after the RM approves it
+in the chat (in this stage nothing leaves the service); nothing is sent to credit.
 
 | Part | What it is |
 |---|---|
 | `.claude-plugin/plugin.json` | Name, version and the three settings: service URL, service token, RM name |
 | `.mcp.json` | The `prescreen` MCP server: `${user_config.service_url}/mcp` with `Authorization: Bearer ${user_config.api_token}` |
-| `hooks/prescreen.tsx` | The guard on the model's calls: a decision only on a target the server is asking about, a confirmed figure equal to the one on record, the RM's name as the actor, no `force_new`. Code, not a prompt; it draws nothing |
-| `skills/pre-screen` | The six steps in the chat, one question at a time (the document questions, then the figures with the review link, then the structure), and the rules (no figure without a source, decisions only on the RM's word, nothing recorded twice, nothing said beyond what the step calls for) |
+| `hooks/prescreen.tsx` | The guard on the model's calls: a decision only on a target the server is asking about, a confirmed figure equal to the one on record, the RM's name as the actor, no `force_new`; a request to the borrower recorded as sent only if it is the one the server offers now, its text unchanged, to the borrower on record. Code, not a prompt; it draws nothing |
+| `skills/pre-screen` | The six steps in the chat and step R (the request to the borrower), one question at a time (the document questions, then the figures with the review link, then the structure), and the rules (no figure without a source, decisions only on the RM's word, nothing recorded twice, nothing said beyond what the step calls for, a request only as the server words it) |
 | `skills/policy-fit` | Steps 4 and 5 as the server computes them: the numbers block pasted as returned (cash flow with sources, global cash flow, the policy table, the verdict, the method notes), then the structure line quoted as returned |
 | `skills/prescreen-memo` | The nine-section memo: fixed wording (including the RM's decisions and the ask), the closed lists of sections 7 and 8, the only two reasons to stop before drafting, `draft_memo` to Word and PDF, a four-item close |
 | `tests/prescreen.test.tsx` | The guard's tests against a stand-in server (`claude plugin test`) |
@@ -20,6 +22,7 @@ and a guard on decisions. No server code lives here.
 Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunity`, `opportunity_status`,
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
 `run_checks`, `quick_spread`, `policy_fit`, `memo_parts`, `review_link`, `credit_policy`, `draft_memo`,
+`borrower_request` and `send_borrower_request` (since 0.6.0),
 `workbench_view` (with `compact: true`: the steps, the stage and what waits), and for the review page and
 in-chat views `evidence_image` and `document_image`. Their shapes: `../microservice/docs/PLUGIN_CONTRACT.md`.
 
@@ -33,6 +36,13 @@ in-chat views `evidence_image` and `document_image`. Their shapes: `../microserv
 | 3b | | The figures with their values and the review link to see them on the page | "All six match." |
 | 4, 5 | "Run the numbers." | The server's numbers block as returned (cash flow, global cash flow, the policy table, the verdict, the method notes), then the structure in one line | "Approve the structure." |
 | 6 | "Draft the memo." | The memo and a four-line close | none |
+| R | "What is Great Lakes waiting for?" / "Show me the request." | The open item and that a request is ready; then the server's request (recipient, subject, body) as returned | "Send it." |
+
+Since 0.6.0 (change request of Dec 1, 2026) the service holds three leads: Riverbend (the run above,
+unchanged), Great Lakes Print & Packaging (two owners, both guarantors; one document open) and Falls City
+Catering (the first numbers do not meet rules 5.1 and 5.3). While a rule is not met there is no structure
+and no memo; for an open item or rule 5.1/5.3 the server offers a request to the borrower (step R). After the
+reply, "Pull in what they sent" collects only what is new; a later debt schedule replaces the earlier one.
 
 - One question at a time: 3a, then 3b, then the approval. One instruction may settle the items it names:
   "All six match" confirms six figures.
@@ -57,10 +67,11 @@ in-chat views `evidence_image` and `document_image`. Their shapes: `../microserv
 Still written by the model: the chat text around the server's blocks (not the numbers block of step 4, which is pasted as returned), and memo sections 1, 2, 4, 5 and 9 (with fixed sentences for the
 RM's decisions and the ask). `draft_memo` reports `unsourced_figures` for those.
 
-**This version (0.5.0) needs the service at 0.6.0** (the numbers block of step 4, `policy_fit`
-`markdown.step_4_numbers`; from 0.5.0 on: the hand-written PFS as a document question, its six figures,
-the preparer's EIN out of `ein_found`, the lien position in the structure). Deploy the service first, then
-update the plugin. Against a service at 0.5.0, step 4 falls back to the headline and the two method notes.
+**This version (0.6.0) needs the service at 0.7.0** (the request to the borrower, `borrower_request` and
+`send_borrower_request`; no structure and no memo while a rule is not met; several guarantors). From 0.5.0
+on it needs the numbers block of step 4 (`policy_fit` `markdown.step_4_numbers`, service 0.6.0). Deploy the
+service first, then update the plugin. Against a service at 0.6.0 Riverbend runs as before; step R is not
+there (`borrower_request` is not a tool).
 
 ## 1. Install in Claude Code
 
@@ -149,7 +160,7 @@ with no documents, and the mailbox holds the pack's two e-mails.
    ("$285,000 C&I equipment term loan, 60 months at 7.85%; $5,758.33 a month; First lien on the financed
    equipment; blanket lien on business assets, second to Ironbridge Equipment Finance; …").
 5. "Approve the structure."
-6. "Draft the memo." → Word and PDF links, the ask, "nothing has been sent", and one line on sections 7
+6. "Draft the memo." → Word and PDF links, the ask, the sentence on what was sent ("Nothing has been sent to the borrower." on Riverbend), and one line on sections 7
    and 8. No question before the draft.
 
 "What came in by email?" uses `mailbox_overview`: every recent message, which deal it belongs to by match
