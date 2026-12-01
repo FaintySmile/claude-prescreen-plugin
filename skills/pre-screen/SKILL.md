@@ -137,6 +137,10 @@ is, then say "No structure is proposed while a rule is not met." If the server o
 (`request_to_borrower.offered` is true in the `policy_fit` result), go to step R. Do not go to step 5, do not offer the memo, and do not say what would
 cure the rule. If the RM asks for the memo, say there is none while a rule is not met.
 
+If IDP has not read the documents yet (`basis` is null; the result has `structure_pending` and no
+structure): do not paste the block. Say the documents are still being read, check the read with
+`get_operation`, and run the numbers again once it has finished.
+
 *Older service* (no `markdown.step_4_numbers` in the result, a service before 0.6.0): say the headline
 instead, DSCR, global DSCR and the policy verdict (`summary.text`), with sources, and any exception,
 then the method notes once, in these words: "Global cash flow counts only the guarantor's own wages

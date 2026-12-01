@@ -73,6 +73,10 @@ on it needs the numbers block of step 4 (`policy_fit` `markdown.step_4_numbers`,
 service first, then update the plugin. Against a service at 0.6.0 Riverbend runs as before; step R is not
 there (`borrower_request` is not a tool).
 
+0.6.1 (skill text only): when `policy_fit` is asked before IDP has read the documents (`basis` null,
+`structure_pending`), step 4 says the documents are still being read and waits for the read instead of
+pasting a block of "not available". A service without `structure_pending` is unaffected.
+
 ## 1. Install in Claude Code
 
 This repository is its own marketplace (`.claude-plugin/marketplace.json`, named `menelaus`). In Claude
