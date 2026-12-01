@@ -123,7 +123,7 @@ export const register: Register = (on, options) => {
         const offer = now.offers.find(o => sameTarget(args.target, o.target))
         if (!offer && (kind === 'document' || now.figuresKnown)) {
           return {
-            deny: 'prescreen: that decision_target is not one the server is asking about now. It may be settled already (on the review page, say): read opportunity_status again, record only what is still open, and copy each target exactly; do not build one.',
+            deny: `prescreen: that decision_target is not one the server is asking about now. It may be settled already (on the review page, say): read ${kind === 'field' ? 'workbench_view (compact: true) again, for the figures still in check_run.review.pending_confirmations[]' : 'opportunity_status again'}, record only what is still open, and copy each target exactly; do not build one.`,
           }
         }
         if (offer && !offer.options.includes(String(args.decision))) {

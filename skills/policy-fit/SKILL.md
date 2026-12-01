@@ -11,22 +11,23 @@ covenants. **Report what it returns; do not re-test a limit, recompute a rate or
 
 The chat gives the two steps in one reply, each under its own heading, never merged into one:
 
-**Step 4 · Policy fit**
-- `summary.text`, the one-line verdict, with "policy" and the version.
-- Each Exception with its section and what would cure it (the value meeting `limit_text`); each
-  "Cannot test" with its `missing`. Say plainly when no exception is needed. A "Condition" (rule 7.2) is
-  not an exception: it becomes a closing condition.
+**Step 4.** The numbers block from `policy_fit` (`markdown.step_4_numbers`), pasted as it is. It
+carries its own heading, so add none. Nothing comes before it, and nothing after it except step 5.
 
-**Step 5 · Structure and pricing**
-- The structure in one line: `structure.one_line`; then the rate walk's result (`guidance_pct`,
-  `within_rm_authority`; if `not_evaluated` lists an adder, say the guidance could not be walked and name
+*Older service* (no `markdown.step_4_numbers`): under the heading `## Step 4 · Policy fit`, give
+`summary.text` with "policy" and the version, each Exception with its section and what would cure it
+(the value meeting `limit_text`), each "Cannot test" with its `missing`, and say plainly when no
+exception is needed. A "Condition" (rule 7.2) is not an exception: it becomes a closing condition.
+
+**Step 5.** Print the heading `## Step 5 · Structure and pricing` in the chat, so both steps show at
+the same level.
+- `structure.one_line`, quoted as returned, on one line: do not split it into bullets or reword it;
+  then the rate walk's result (`guidance_pct`, `within_rm_authority`; if `not_evaluated` lists an adder, say the guidance could not be walked and name
   it) and `structure.approval.text`, each with its section. Name any of `structure.estimates`.
 - End with one question: approve the structure or send it back. The RM's answer is recorded as the
   pre-screen skill's step 5 says.
 
-Give the full table in the chat only when the RM asks for it: one row per `rules[]` entry, `section` ·
-`rule` · `limit_text` · `value_text` · `status`. `information_only` items are information, never
-pass/fail. Cite sections as "policy 5.1".
+Cite sections as "policy 5.1". `information_only` items are information, never pass/fail.
 
 If `policy_fit` is not a tool on the server (an older service), do it by hand as below.
 

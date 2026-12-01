@@ -12,13 +12,15 @@ Nothing is ever sent to the borrower or to credit.
 **The chat carries the run.** There is no side pane: what the RM needs to see, you say, and where the RM
 must look at a page, you give the review link (rule 5). Say little: **what the step calls for, and one
 question at a time**: the document questions (step 3a), then the figures (step 3b), then the approval of
-the structure (step 5). No checklist, check or policy table in the chat unless the RM asks for one.
+the structure (step 5). No checklist or check table in the chat unless the RM asks for one. The
+numbers are the exception: step 4 always shows the server's numbers block.
 
 ## Hard rules
 
 1. **No figure you did not get from a tool.** Every number you state names its source in brackets:
    the document and page/line or sheet cell from `inputs[].source`, "quick spread", "policy n.n" or
    "opportunity record". If a figure is missing, say it is missing.
+   The numbers block of step 4 is the server's text: paste it as it is, with the sources it carries.
 2. **`decision_target` is copied, never built.** Take it from `exceptions[]`,
    `review.pending_confirmations[]` or `review.idp_blocks[]` exactly as returned.
 3. **Decisions are the RM's.** Call `record_decision` only after the RM said so in this chat, with
@@ -43,8 +45,8 @@ the structure (step 5). No checklist, check or policy table in the chat unless t
    never pass `force_new` unless the RM asks.
 9. **Say what the step calls for, and nothing you noticed besides.** Each step below lists what to
    tell the RM: a missing record field at step 1; who sent what, the counts and what waits at step 2;
-   the document questions and the figures at step 3; the numbers, the verdict and the two method
-   notes at step 4; the structure line at step 5. A failed check, a check that cannot be verified, a
+   the document questions and the figures at step 3; the numbers block at step 4; the structure line
+   at step 5. A failed check, a check that cannot be verified, a
    missing input and an IDP hold are part of those lists: name them. Add no observation of your own
    about identifiers, dates, codes, names, notes on a form or figures you compared yourself. Nothing
    is first said in the memo.
@@ -96,6 +98,10 @@ cash and deposits, the mortgage, auto loans, credit cards and the as-of date. Na
 and source (document, page), give the `review_link` (rule 5), and ask one question: do they match the
 page. They may be asked before the PFS is accepted; ask them after 3a all the same. Record the RM's
 answer (rule 3); if the RM pressed the button on the page instead, rule 4.
+When the RM answers about the figures, read `workbench_view` (`compact: true`) first, whatever the
+answer says. Record only the figures still in `check_run.review.pending_confirmations[]`. If none
+is pending, record nothing and say only that the figures are confirmed. A date goes in `value` as
+text in quotes ("2026-10-30"). Do not tell the RM about a refused call or about the plugin.
 
 **What IDP held back** (`review.idp_blocks[]`: a blocking rule that failed or errored, a routing
 issue). Name it with its two sides and their sources. It clears when the values change (corrected in
@@ -111,15 +117,18 @@ The dossier is complete (`dossier_complete`) when no document question, figure o
 Then say so in a line; the next step is the numbers.
 
 ### 4. Run the numbers
-"Run the numbers" → `quick_spread` (as_of today unless the RM gives a date), then `policy_fit`. Say the
-headline: DSCR, global DSCR and the policy verdict (`summary.text`), with sources, and any exception. Give
-the method notes once, in these words:
-- always: "Global cash flow counts only the guarantor's own wages (policy 5.3)."
-- when the spread marks it as estimated: "Personal debt service is estimated from the PFS balances at
-  policy factors."
+"Run the numbers" → `quick_spread` (as_of today unless the RM gives a date), then `policy_fit` with
+the same `as_of`. Paste the numbers block that `policy_fit` returns (`markdown.step_4_numbers`) as it
+is: do not reword a row, drop a row, add a figure or add a sentence. It holds the cash flow, the
+policy table, the verdict and the method notes. A missing input shows there as "not available":
+that names it. The numbers end step 4. The structure is step 5, in the same reply: present it as
+the **policy-fit** skill says.
 
-Present the policy fit with the **policy-fit** skill. The numbers end step 4; the structure is step 5,
-under its own heading in the same reply (the policy-fit skill gives each its heading).
+*Older service* (no `markdown.step_4_numbers` in the result, a service before 0.6.0): say the headline
+instead, DSCR, global DSCR and the policy verdict (`summary.text`), with sources, and any exception,
+then the method notes once, in these words: "Global cash flow counts only the guarantor's own wages
+(policy 5.3)." and, when the spread marks it as estimated, "Personal debt service is estimated from
+the PFS balances at policy factors."
 
 ### 5. The structure
 The structure is `policy_fit.structure`, in one line in `structure.one_line`. Once the review is clear
@@ -153,7 +162,8 @@ log; nothing is sent. The server refuses an approval before the review is clear
 | `idp_not_configured` / `policy_missing` | tell the RM to contact the operator |
 | `unauthorized` (HTTP 401) | the plugin token is wrong: `/plugin` → prescreen → configure |
 | a call refused with a line starting `prescreen:` | the plugin's guard stopped it: the target was not one the server is asking about now (often: the RM settled it on the review page), the figure differs from the one on record, or `force_new` was set. Read the state again, record only what is still open |
-| `suggest_decision`, `policy_fit` or `memo_parts` is not a tool | the service is older than the plugin (it needs 0.5.0): tell the RM to contact the operator |
+| `suggest_decision`, `policy_fit` or `memo_parts` is not a tool | the service is older than the plugin (it needs 0.6.0): tell the RM to contact the operator |
+| `policy_fit` returns no `markdown.step_4_numbers` | the service is before 0.6.0: use step 4's older-service paragraph |
 
 ## Style
 

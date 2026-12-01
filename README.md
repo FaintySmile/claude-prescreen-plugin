@@ -13,7 +13,7 @@ and a guard on decisions. No server code lives here.
 | `.mcp.json` | The `prescreen` MCP server: `${user_config.service_url}/mcp` with `Authorization: Bearer ${user_config.api_token}` |
 | `hooks/prescreen.tsx` | The guard on the model's calls: a decision only on a target the server is asking about, a confirmed figure equal to the one on record, the RM's name as the actor, no `force_new`. Code, not a prompt; it draws nothing |
 | `skills/pre-screen` | The six steps in the chat, one question at a time (the document questions, then the figures with the review link, then the structure), and the rules (no figure without a source, decisions only on the RM's word, nothing recorded twice, nothing said beyond what the step calls for) |
-| `skills/policy-fit` | The policy fit as the server computes it: the verdict, the exceptions, the structure in one line |
+| `skills/policy-fit` | Steps 4 and 5 as the server computes them: the numbers block pasted as returned (cash flow with sources, global cash flow, the policy table, the verdict, the method notes), then the structure line quoted as returned |
 | `skills/prescreen-memo` | The nine-section memo: fixed wording (including the RM's decisions and the ask), the closed lists of sections 7 and 8, the only two reasons to stop before drafting, `draft_memo` to Word and PDF, a four-item close |
 | `tests/prescreen.test.tsx` | The guard's tests against a stand-in server (`claude plugin test`) |
 
@@ -31,7 +31,7 @@ in-chat views `evidence_image` and `document_image`. Their shapes: `../microserv
 | 2 | "Pull in what they sent." | Who sent what, the counts, "10 pass", what waits for the RM | none needed |
 | 3a | | The document questions, each with its reason and the suggested answer | "Accept the PFS, leave out the K-1." |
 | 3b | | The figures with their values and the review link to see them on the page | "All six match." |
-| 4, 5 | "Run the numbers." | The numbers and the policy verdict, then the structure in one line | "Approve the structure." |
+| 4, 5 | "Run the numbers." | The server's numbers block as returned (cash flow, global cash flow, the policy table, the verdict, the method notes), then the structure in one line | "Approve the structure." |
 | 6 | "Draft the memo." | The memo and a four-line close | none |
 
 - One question at a time: 3a, then 3b, then the approval. One instruction may settle the items it names:
@@ -51,15 +51,16 @@ in-chat views `evidence_image` and `document_image`. Their shapes: `../microserv
 | Steps, stage, what needs the RM | the service (`workbench_view`) | Which step the deal is on, which document questions are open, which figures need the RM's eyes (on a hand-written PFS the six of a fixed list; elsewhere hand-written or under 0.95 confidence, in use) and what IDP held back: computed by the server |
 | Decision guard | this plugin | A `record_decision` from the model is refused unless its target and option are ones the server offers now and a confirmed figure equals the one on record; the actor is always "Your name (RM)"; `force_new` is refused |
 | Server-side gates | the service | The structure can be approved only once the review is clear and the numbers were presented; an IDP rule is acknowledged only with a reason |
-| `policy_fit`, `memo_parts` | the service | The rule tests, the rate walk, the structure line with the lien position, and memo sections 3, 6, 7 and 8 are computed, not composed |
+| `policy_fit`, `memo_parts` | the service | The rule tests, the rate walk, the structure line with the lien position, the numbers block of step 4 (`markdown.step_4_numbers`) and memo sections 3, 6, 7 and 8 are computed, not composed |
 | Review page | the service, opened by `review_link` | Each figure outlined on its page, with the buttons, in a browser, no account |
 
-Still written by the model: the chat text, and memo sections 1, 2, 4, 5 and 9 (with fixed sentences for the
+Still written by the model: the chat text around the server's blocks (not the numbers block of step 4, which is pasted as returned), and memo sections 1, 2, 4, 5 and 9 (with fixed sentences for the
 RM's decisions and the ask). `draft_memo` reports `unsourced_figures` for those.
 
-**This version needs the service at 0.5.0** (the hand-written PFS as a document question, its six figures,
+**This version (0.5.0) needs the service at 0.6.0** (the numbers block of step 4, `policy_fit`
+`markdown.step_4_numbers`; from 0.5.0 on: the hand-written PFS as a document question, its six figures,
 the preparer's EIN out of `ein_found`, the lien position in the structure). Deploy the service first, then
-update the plugin.
+update the plugin. Against a service at 0.5.0, step 4 falls back to the headline and the two method notes.
 
 ## 1. Install in Claude Code
 
@@ -140,8 +141,11 @@ with no documents, and the mailbox holds the pack's two e-mails.
    - the PFS's six figures (business income $224,500, cash $67,000, mortgage $180,000, auto loans $14,000,
      credit cards $5,000, as of October 30, 2026), with the review link where they are outlined on the
      page. The RM: "All six match."
-4. "Run the numbers." → DSCR 1.76x, global DSCR 1.96x (wages $157,000 from Form 1120-S, line 7), policy fit
-   under demo-2026.2: 8 rules, 7 met, 1 at the limit, no exception; then the structure in one line
+4. "Run the numbers." → the server's numbers block, pasted as returned: the business cash flow (EBITDA
+   $399,596 down to total debt service $114,256, each line with its source), the global cash flow (wages
+   $157,000 from Form 1120-S, line 7, 40% of it counted), the eight rules against policy demo-2026.2 (DSCR
+   1.76x, global DSCR 1.96x), the current ratio, "Verdict: 8 rules: 7 met, 1 at the limit, no exception."
+   and the method notes; then the structure in one line
    ("$285,000 C&I equipment term loan, 60 months at 7.85%; $5,758.33 a month; First lien on the financed
    equipment; blanket lien on business assets, second to Ironbridge Equipment Finance; …").
 5. "Approve the structure."
