@@ -13,11 +13,11 @@ in the chat (in this stage nothing leaves the service); nothing is sent to credi
 |---|---|
 | `.claude-plugin/plugin.json` | Name, version and the three settings: service URL, service token, RM name |
 | `.mcp.json` | The `prescreen` MCP server: `${user_config.service_url}/mcp` with `Authorization: Bearer ${user_config.api_token}` |
-| `hooks/prescreen.tsx` | The guard on the model's calls: a decision only on a target the server is asking about, a confirmed figure equal to the one on record, the RM's name as the actor, no `force_new`; a request to the borrower recorded as sent only if it is the one the server offers now, its text unchanged, to the borrower on record. Code, not a prompt; it draws nothing |
+| `hooks/prescreen.tsx` | The guard on the model's calls: a decision only on a target the server is asking about, a confirmed figure equal to the one on record, the RM's name as the actor, no `force_new`; a request to the borrower recorded as sent only if it is the one the server offers now, its text unchanged, to the borrower on record. Also the `/reset-opportunities` command (0.7.0). Code, not a prompt; it draws nothing |
 | `skills/pre-screen` | The six steps in the chat and step R (the request to the borrower), one question at a time (the document questions, then the figures with the review link, then the structure), and the rules (no figure without a source, decisions only on the RM's word, nothing recorded twice, nothing said beyond what the step calls for, a request only as the server words it) |
 | `skills/policy-fit` | Steps 4 and 5 as the server computes them: the numbers block pasted as returned (cash flow with sources, global cash flow, the policy table, the verdict, the method notes), then the structure line quoted as returned |
 | `skills/prescreen-memo` | The nine-section memo: fixed wording (including the RM's decisions and the ask), the closed lists of sections 7 and 8, the only two reasons to stop before drafting, `draft_memo` to Word and PDF, a four-item close |
-| `tests/prescreen.test.tsx` | The guard's tests against a stand-in server (`claude plugin test`) |
+| `tests/prescreen.test.tsx` | The guard's and `/reset-opportunities`' tests against a stand-in server (`claude plugin test`) |
 
 Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunity`, `opportunity_status`,
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
@@ -76,6 +76,23 @@ there (`borrower_request` is not a tool).
 0.6.1 (skill text only): when `policy_fit` is asked before IDP has read the documents (`basis` null,
 `structure_pending`), step 4 says the documents are still being read and waits for the read instead of
 pasting a block of "not available". A service without `structure_pending` is unaffected.
+
+0.6.2 (guard only): before it records a request as sent, the guard reads the offered request back from the
+service; a read that fails once is tried again after a second (on the VM a single failed read refused an
+approved request, Dec 1, 2026). Two failures still refuse, and nothing is recorded.
+
+0.7.0 (Dec 2, 2026): **`/reset-opportunities`** puts every opportunity on the service back in its start
+state, for every RM. Any RM whose plugin holds the service token can run it; the service also needs
+`DEMO_RESET_ENABLED=true`. Typed bare, it lists the leads and their states and says what goes (every RM's
+pulled documents, decisions, requests to the borrowers and memos; a released demo reply is taken out of the
+mailbox; the leads that start with a first pull are pulled and read by IDP again, as new IDP Applications);
+`/reset-opportunities confirm` does it, recorded under "Your name (RM)". The plugin's own code sends it
+(`POST /api/v1/admin/opportunities/reset` with the plugin's token), not the model: there is no MCP tool for
+it, and a run that another plugin, a schedule or another session starts is refused. Nothing is reset while a
+lead has a collection or an IDP read running. The name is not `/reset` because Claude Code already uses
+`/reset` as an alias of `/clear` (it would empty the chat instead); typing `/reset` shows this command in the
+list. Needs the service at 0.7.1 (the route); against 0.7.0 the command answers with the service's 404 and
+resets nothing.
 
 ## 1. Install in Claude Code
 

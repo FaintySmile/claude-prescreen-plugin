@@ -1,6 +1,8 @@
 import type { On } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
+import { resetCommand } from '../hooks/prescreen'
+
 // A stand-in for the pre-screen server: the hooks below answer `$.mcp.call` the way /mcp would, with the
 // compact workbench of the Riverbend deal at the RM's checkpoint (two document questions, six PFS figures).
 const ID = 'opp-riverbend-2026-001'
@@ -16,7 +18,7 @@ const SIX: [string, number | string][] = [
 ]
 const FIELD = (name: string) => ({ type: 'field', check_run_id: 'run_1', field: `pfs_primary.${name}`, confirmation_id: `cfm_${name}` })
 
-type Deal = { open: string[]; confirmed: string[]; down: boolean; noWorkbench?: boolean; sent?: boolean }
+type Deal = { open: string[]; confirmed: string[]; down: boolean; noWorkbench?: boolean; sent?: boolean; failNext?: number }
 type Call = { server: string; tool: string; args: Record<string, any> }
 
 function workbench(d: Deal) {
@@ -72,6 +74,10 @@ function server(on: On, d: Deal, calls: Call[], ran: Record<string, unknown>[]) 
     calls.push(e as Call)
     const ok = (structuredContent: unknown) => ({ value: { content: [], isError: false, structuredContent } })
     if (d.down) return { value: { content: [{ type: 'text', text: 'service unavailable' }], isError: true } }
+    if (d.failNext) {   // a read that fails once (the VM, Dec 1, 2026), then works again
+      d.failNext -= 1
+      return { value: { content: [{ type: 'text', text: 'connection reset' }], isError: true } }
+    }
     if (e.tool === 'workbench_view') return ok(workbench(d))
     if (e.tool === 'opportunity_status') return ok(workbench(d).opportunity)
     if (e.tool === 'borrower_request') return ok(d.sent ? { offered: false, why: 'a reply is awaited' } : REQUEST)
@@ -194,10 +200,13 @@ test('a request to the borrower: only the offered text, unchanged, to the borrow
   expect(invented.deny).toContain('not the request the server offers now')
   expect(ran.length).toBe(0)
 
-  // the offered text, unchanged: it goes through, under the RM's configured name
+  // the offered text, unchanged: it goes through, under the RM's configured name, even when the first
+  // read-back of the request fails once
+  d.failNext = 1
   const ok = await $.tool.call({ ...base, actor: 'Claude' })
   expect(ok.deny).toBeUndefined()
   expect(ran.at(-1)?.actor).toBe('Elena Brooks')
+  expect(d.failNext).toBe(0)
   // once sent, the server offers none: a second send is refused
   d.sent = true
   const again = await $.tool.call({ ...base, actor: 'Elena Brooks' })
@@ -223,7 +232,7 @@ test('an older server without workbench_view: documents are checked, figures go 
   expect(calls.every(c => c.tool === 'opportunity_status')).toBe(true)
 })
 
-test('no pane, no command, no tool of its own: the mod registers nothing on the screen', OPTIONS, async ($, on) => {
+test('no pane, no tool of its own: the one thing the mod registers is the /reset-opportunities command', OPTIONS, async ($, on) => {
   const { d, calls, ran } = fresh()
   const registered: string[] = []
   on('command.register', (_, e) => {
@@ -242,7 +251,96 @@ test('no pane, no command, no tool of its own: the mod registers nothing on the 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__opportunity_status', opportunity_id: ID })
   await $.tool.call({ tool: DECIDE, opportunity_id: ID, target: K1, decision: 'reject', actor: 'Elena Brooks' })
-  expect(registered).toEqual([])
+  expect(registered).toEqual(['command:reset-opportunities'])
   // a status read goes straight through: the guard reads nothing for it
   expect(calls.length).toBe(1)
+})
+
+// ------------------------------------------------------------------ /reset-opportunities (Dec 2, 2026)
+
+type Fetch = { url: string; method: string; auth: string; body: any }
+const LIST = { opportunities: [
+  { opportunity_id: 'opp-riverbend-2026-001', borrower: 'Riverbend Roofing & Exteriors LLC', state: 'memo drafted' },
+  { opportunity_id: 'opp-great-lakes-2026-001', borrower: 'Great Lakes Print & Packaging, Inc.', state: 'memo drafted' },
+] }
+const DONE = { reset: true, actor: 'Elena Brooks', count: 2, opportunities: [
+  { opportunity_id: 'opp-riverbend-2026-001', borrower: 'Riverbend Roofing & Exteriors LLC', start: null, reply_withdrawn: 0 },
+  { opportunity_id: 'opp-great-lakes-2026-001', borrower: 'Great Lakes Print & Packaging, Inc.', start: { start: 'first_pull', operation_id: 'op_1' }, reply_withdrawn: 1 },
+] }
+
+function restService(on: any, fetched: Fetch[], answer: (f: Fetch) => { status: number; body: unknown } | 'down') {
+  on('command.register', (_: unknown, e: any) => ({ value: { command: String(e.name) } }))
+  on('http.fetch', (_: unknown, e: any) => {
+    const f: Fetch = { url: e.url, method: e.init?.method ?? 'GET', auth: e.init?.headers?.Authorization ?? '', body: e.init?.body ? JSON.parse(e.init.body) : null }
+    fetched.push(f)
+    const a = answer(f)
+    if (a === 'down') throw new Error('connect ECONNREFUSED')
+    return { value: { status: a.status, ok: a.status < 300, headers: {}, text: JSON.stringify(a.body) } }
+  })
+}
+
+test('/reset-opportunities: bare it lists what goes; with confirm the service resets all, under the RM, with the plugin token', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  restService(on, fetched, f => (f.method === 'GET' ? { status: 200, body: LIST } : { status: 200, body: DONE }))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const preview = await $.command.run({ command: 'reset-opportunities' })
+  expect(preview.text).toContain('This resets every opportunity on the pre-screen service (2)')
+  expect(preview.text).toContain('Riverbend Roofing & Exteriors LLC (opp-riverbend-2026-001), now "memo drafted"')
+  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead.')
+  expect(fetched.map(f => `${f.method} ${f.url}`)).toEqual(['GET http://127.0.0.1:8765/api/v1/opportunities'])
+
+  const done = await $.command.run({ command: 'reset-opportunities', args: 'confirm' })
+  expect(done.text).toContain('Reset by Elena Brooks: all 2 opportunities are back in their start state.')
+  expect(done.text).toContain('Great Lakes Print & Packaging, Inc.: its first pull has started; the released reply was taken out of the mailbox')
+  expect(done.context?.[0]).toContain('no longer holds')
+  const post = fetched.at(-1)!
+  expect(`${post.method} ${post.url}`).toBe('POST http://127.0.0.1:8765/api/v1/admin/opportunities/reset')
+  expect(post.auth).toBe('Bearer test-token')
+  expect(post.body).toEqual({ actor: 'Elena Brooks' })
+  // nothing went through the MCP server or the model's tools
+  expect(calls.length).toBe(0)
+  expect(ran.length).toBe(0)
+})
+
+test('/reset-opportunities: what the service refuses is said plainly, and nothing is claimed as reset', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  let next: { status: number; body: unknown } | 'down' = { status: 403, body: { error: { code: 'reset_disabled', message: 'Reset is off on this service (DEMO_RESET_ENABLED)' } } }
+  restService(on, fetched, () => next)
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const run = () => $.command.run({ command: 'reset-opportunities', args: 'confirm' })
+
+  expect((await run()).text).toContain('Reset is off on this service (DEMO_RESET_ENABLED)')
+  next = { status: 409, body: { error: { code: 'operation_running', message: 'busy', opportunities: { 'opp-falls-city-2026-001': ['op_9'] } } } }
+  const busy = await run()
+  expect(busy.text).toContain('Nothing was reset: a collection or an IDP read is running (opp-falls-city-2026-001)')
+  next = { status: 401, body: { error: { code: 'unauthorized', message: 'Missing or invalid bearer token' } } }
+  expect((await run()).text).toContain('check "Service token"')
+  next = { status: 503, body: { error: { code: 'reply_not_withdrawn', message: 'The demo reply could not be taken out of the mailbox (gmail_unreachable); nothing was reset' } } }
+  expect((await run()).text).toContain('nothing was reset (reply_not_withdrawn)')
+  next = { status: 404, body: { detail: 'Not Found' } }
+  expect((await run()).text).toContain('needs service 0.7.1): nothing was reset')
+  next = 'down'
+  const down = await run()
+  expect(down.text).toContain('may be partly reset: run /reset-opportunities confirm again')
+  expect(down.context).toBeUndefined()
+  const preview = await $.command.run({ command: 'reset-opportunities' })
+  expect(preview.text).toContain('Nothing was reset.')
+})
+
+test('/reset-opportunities: a run another plugin, a schedule or a peer session starts is refused before any call', OPTIONS, async () => {
+  let fetches = 0
+  const stub = { http: { fetch: async () => { fetches += 1; throw new Error('no call expected') } } } as any
+  for (const kind of ['plugin', 'scheduled-trigger', 'peer', 'channel']) {
+    const r = await resetCommand(stub, { command: 'reset-opportunities', args: 'confirm', origin: { kind } } as any, OPTIONS.options, 'Elena Brooks')
+    expect(r.text).toContain('runs only when an RM types it')
+  }
+  expect(fetches).toBe(0)
+  const typed = await resetCommand(stub, { command: 'reset-opportunities', args: 'confirm', origin: { kind: 'composer' } } as any, OPTIONS.options, 'Elena Brooks')
+  expect(typed.text).toContain('did not answer in time')
+  expect(fetches).toBe(1)
 })

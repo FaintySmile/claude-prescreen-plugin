@@ -9,8 +9,13 @@
 // - `send_borrower_request` runs only for the request the server offers now, with its text unchanged and the
 //   recipient the server named; anything else is refused before it reaches the server (Dec 1, 2026).
 //
+// - `/reset-opportunities` (Dec 2, 2026): typed by an RM, it puts every opportunity on the service back in its
+//   start state. The plugin's code sends it (the service's REST route, with the plugin's own token, under the
+//   RM's configured name); there is no MCP tool for it, so the model cannot reset anything. Bare, it lists what
+//   would go; `/reset-opportunities confirm` does it. (`/reset` itself is Claude Code's alias of `/clear`.)
+//
 // A weaker model changes none of it.
-import type { EngineInterface, Register } from 'claude-code'
+import type { CommandRunInput, CommandRunResult, EngineInterface, PluginOptions, Register } from 'claude-code'
 
 // the server's tools, under either name the session may list them by: the plugin's own server
 // (mcp__plugin_prescreen_prescreen__*) or one added with `claude mcp add prescreen`
@@ -103,14 +108,22 @@ async function offered($: Engine, id: string): Promise<Offers | null> {
 }
 
 // The request to the borrower the server offers now (its exact text), or why there is none. null: unreadable.
+// one more try after a short pause: a read that fails once (the server busy with an IDP read, a dropped
+// connection) refused an approved request on the VM (final run of Dec 1, 2026). Two failures still refuse.
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+
 async function offeredRequest($: Engine, id: string): Promise<Json | null> {
-  const server = await findServer($)
-  if (!server) return null
-  try {
-    return await ask($, server.name, 'borrower_request', { opportunity_id: id })
-  } catch {
-    return null
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await pause(1000)
+    const server = await findServer($)
+    if (!server) continue
+    try {
+      return await ask($, server.name, 'borrower_request', { opportunity_id: id })
+    } catch {
+      // try once more
+    }
   }
+  return null
 }
 
 // the address in "Name <a@b.example.com>" or a bare address
@@ -120,8 +133,110 @@ const address = (v: unknown): string => {
   return (m?.[1] ?? s).trim().toLowerCase()
 }
 
+// ------------------------------------------------------------------ /reset-opportunities
+
+export const RESET = 'reset-opportunities'
+// a person's own message: typed (composer), from the phone or web (bridge), the desktop app's or an SDK host's
+// turn (sdk), or one the engine could not stamp. Never another plugin, a schedule, a peer session or a relay.
+const PERSON = new Set(['composer', 'bridge', 'sdk', 'unclassified'])
+
+type Reply = { status: number; body: Json | null }
+
+async function service($: Engine, options: PluginOptions, method: 'GET' | 'POST', path: string, body?: Json): Promise<Reply> {
+  const base = String(options.service_url ?? '').replace(/\/+$/, '')
+  const r = await $.http.fetch(base + path, {
+    method,
+    headers: { Authorization: `Bearer ${String(options.api_token ?? '')}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  let parsed: Json | null = null
+  try {
+    parsed = JSON.parse(r.text) as Json
+  } catch {
+    parsed = null
+  }
+  return { status: r.status, body: parsed }
+}
+
+const refused = (r: Reply): string => {
+  const err = r.body?.error ?? {}
+  if (r.status === 404) return 'This service has no reset of every lead yet (it needs service 0.7.1): nothing was reset. Redeploy the service first.'
+  if (r.status === 401) return 'The service refused the plugin\'s token: check "Service token" in the plugin\'s settings.'
+  if (r.status === 403 && err.code === 'reset_disabled') return 'Reset is off on this service (DEMO_RESET_ENABLED). The operator turns it on in the service\'s .env.'
+  if (r.status === 409 && err.code === 'operation_running') {
+    const busy = Object.keys(err.opportunities ?? {})
+    return `Nothing was reset: a collection or an IDP read is running${busy.length ? ` (${busy.join(', ')})` : ''}. Wait until it ends, then run /${RESET} confirm again.`
+  }
+  return `${err.message ?? `The service answered ${r.status}`}${err.code ? ` (${err.code})` : ''}.`
+}
+
+export async function resetCommand($: Engine, e: CommandRunInput, options: PluginOptions, rm: string): Promise<CommandRunResult> {
+  // the engine stamps every run's origin; the test kit's $.command.run leaves it out
+  const origin = (e as Partial<CommandRunInput>).origin?.kind
+  if (origin !== undefined && !PERSON.has(origin)) {
+    return { text: `prescreen: /${RESET} runs only when an RM types it.`, isTextDisplayOnly: true }
+  }
+  if (String(e.args ?? '').trim().toLowerCase() !== 'confirm') {
+    let list: Reply
+    try {
+      list = await service($, options, 'GET', '/api/v1/opportunities')
+    } catch (err) {
+      return { text: `prescreen: the service at ${String(options.service_url)} did not answer (${String(err).slice(0, 120)}). Nothing was reset.`, isTextDisplayOnly: true }
+    }
+    if (list.status !== 200 || !Array.isArray(list.body?.opportunities)) {
+      return { text: `prescreen: ${refused(list)} Nothing was reset.`, isTextDisplayOnly: true }
+    }
+    const opps: Json[] = list.body!.opportunities
+    return {
+      text: [
+        `This resets every opportunity on the pre-screen service (${opps.length}):`,
+        ...opps.map(o => `- ${String(o.borrower)} (${String(o.opportunity_id)}), now "${String(o.state)}"`),
+        '',
+        'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to its start state. A demo reply already released is taken out of the mailbox. A lead that starts with its first pull is collected again and IDP reads it again.',
+        '',
+        `Type /${RESET} confirm to go ahead.`,
+      ].join('\n'),
+      isTextDisplayOnly: true,
+    }
+  }
+  let r: Reply
+  try {
+    r = await service($, options, 'POST', '/api/v1/admin/opportunities/reset', { actor: rm || 'RM' })
+  } catch (err) {
+    return {
+      text: `prescreen: the service did not answer in time (${String(err).slice(0, 120)}). The opportunities may be partly reset: run /${RESET} confirm again.`,
+      isTextDisplayOnly: true,
+    }
+  }
+  if (r.status !== 200 || r.body?.reset !== true) {
+    return { text: `prescreen: ${refused(r)}`, isTextDisplayOnly: true }
+  }
+  const done: Json[] = r.body.opportunities ?? []
+  return {
+    text: [
+      `Reset by ${String(r.body.actor)}: all ${done.length} opportunities are back in their start state.`,
+      ...done.map(o => `- ${String(o.borrower)}${o.start?.start === 'first_pull' ? ': its first pull has started' : ''}${o.reply_withdrawn ? '; the released reply was taken out of the mailbox' : ''}`),
+    ].join('\n'),
+    context: [
+      `The RM ran /${RESET}: every opportunity on the pre-screen service is back in its start state. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Read a lead again (opportunity_status, or workbench_view with compact: true) before saying anything about it.`,
+    ],
+    isTextDisplayOnly: true,
+  }
+}
+
 export const register: Register = (on, options) => {
   const rm = typeof options.rm_name === 'string' ? options.rm_name.trim() : ''
+
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: RESET,
+      description: 'Put every pre-screen opportunity back in its start state, for every RM (asks to confirm)',
+      argumentHint: '[confirm]',
+    })
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: RESET }, ($, e) => resetCommand($, e, options, rm))
 
   on('tool.call', async ($, e, next) => {
     const m = TOOL.exec(String(e.tool))

@@ -175,6 +175,13 @@ When the RM asks to pull again, go to step 2: the server collects only what is n
 document of the same type replaces the earlier one. Say what arrived and what it replaced, from the
 result. After the pull, run the numbers again only when the RM asks (step 4).
 
+## Resetting the leads
+
+There is no tool that resets an opportunity. When the RM asks to reset, restart or wipe the leads ("start over",
+"reset everything"), say only that they type `/reset-opportunities` (it lists the leads and what goes), then
+`/reset-opportunities confirm`; it resets every opportunity for every RM. After a note that the RM ran it,
+everything earlier in the chat about any lead no longer holds: read the lead again before saying anything.
+
 ## Errors → what to do
 
 | code | action |
