@@ -265,7 +265,7 @@ const LIST = { opportunities: [
 ] }
 const DONE = { reset: true, actor: 'Elena Brooks', count: 2, opportunities: [
   { opportunity_id: 'opp-riverbend-2026-001', borrower: 'Riverbend Roofing & Exteriors LLC', start: null, reply_withdrawn: 0 },
-  { opportunity_id: 'opp-great-lakes-2026-001', borrower: 'Great Lakes Print & Packaging, Inc.', start: { start: 'first_pull', operation_id: 'op_1' }, reply_withdrawn: 1 },
+  { opportunity_id: 'opp-great-lakes-2026-001', borrower: 'Great Lakes Print & Packaging, Inc.', start: null, reply_withdrawn: 1 },
 ] }
 
 function restService(on: any, fetched: Fetch[], answer: (f: Fetch) => { status: number; body: unknown } | 'down') {
@@ -293,8 +293,9 @@ test('/reset-opportunities: bare it lists what goes; with confirm the service re
   expect(fetched.map(f => `${f.method} ${f.url}`)).toEqual(['GET http://127.0.0.1:8765/api/v1/opportunities'])
 
   const done = await $.command.run({ command: 'reset-opportunities', args: 'confirm' })
-  expect(done.text).toContain('Reset by Elena Brooks: all 2 opportunities are back in their start state.')
-  expect(done.text).toContain('Great Lakes Print & Packaging, Inc.: its first pull has started; the released reply was taken out of the mailbox')
+  expect(done.text).toContain('Reset by Elena Brooks: all 2 opportunities are back to "mail waiting", nothing pulled.')
+  expect(done.text).toContain('Great Lakes Print & Packaging, Inc.: the released reply was taken out of the mailbox')
+  expect(done.text).not.toContain('first pull')
   expect(done.context?.[0]).toContain('no longer holds')
   const post = fetched.at(-1)!
   expect(`${post.method} ${post.url}`).toBe('POST http://127.0.0.1:8765/api/v1/admin/opportunities/reset')

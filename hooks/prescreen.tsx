@@ -10,7 +10,7 @@
 //   recipient the server named; anything else is refused before it reaches the server (Dec 1, 2026).
 //
 // - `/reset-opportunities` (Dec 2, 2026): typed by an RM, it puts every opportunity on the service back in its
-//   start state. The plugin's code sends it (the service's REST route, with the plugin's own token, under the
+//   start: "mail waiting", nothing pulled (Dec 3, 2026). The plugin's code sends it (the service's REST route, with the plugin's own token, under the
 //   RM's configured name); there is no MCP tool for it, so the model cannot reset anything. Bare, it lists what
 //   would go; `/reset-opportunities confirm` does it. (`/reset` itself is Claude Code's alias of `/clear`.)
 //
@@ -192,7 +192,7 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
         `This resets every opportunity on the pre-screen service (${opps.length}):`,
         ...opps.map(o => `- ${String(o.borrower)} (${String(o.opportunity_id)}), now "${String(o.state)}"`),
         '',
-        'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to its start state. A demo reply already released is taken out of the mailbox. A lead that starts with its first pull is collected again and IDP reads it again.',
+        'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to "mail waiting" with nothing pulled, until an RM pulls its mail. A demo reply already released is taken out of the mailbox.',
         '',
         `Type /${RESET} confirm to go ahead.`,
       ].join('\n'),
@@ -214,11 +214,11 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
   const done: Json[] = r.body.opportunities ?? []
   return {
     text: [
-      `Reset by ${String(r.body.actor)}: all ${done.length} opportunities are back in their start state.`,
-      ...done.map(o => `- ${String(o.borrower)}${o.start?.start === 'first_pull' ? ': its first pull has started' : ''}${o.reply_withdrawn ? '; the released reply was taken out of the mailbox' : ''}`),
+      `Reset by ${String(r.body.actor)}: all ${done.length} opportunities are back to "mail waiting", nothing pulled.`,
+      ...done.map(o => `- ${String(o.borrower)}${o.reply_withdrawn ? ': the released reply was taken out of the mailbox' : ''}`),
     ].join('\n'),
     context: [
-      `The RM ran /${RESET}: every opportunity on the pre-screen service is back in its start state. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Read a lead again (opportunity_status, or workbench_view with compact: true) before saying anything about it.`,
+      `The RM ran /${RESET}: every opportunity on the pre-screen service is back to "mail waiting", with nothing pulled. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Read a lead again (opportunity_status, or workbench_view with compact: true) before saying anything about it.`,
     ],
     isTextDisplayOnly: true,
   }
@@ -230,7 +230,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: RESET,
-      description: 'Put every pre-screen opportunity back in its start state, for every RM (asks to confirm)',
+      description: 'Put every pre-screen opportunity back to "mail waiting", nothing pulled, for every RM (asks to confirm)',
       argumentHint: '[confirm]',
     })
     return next(e)

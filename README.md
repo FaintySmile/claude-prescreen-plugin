@@ -81,18 +81,21 @@ pasting a block of "not available". A service without `structure_pending` is una
 service; a read that fails once is tried again after a second (on the VM a single failed read refused an
 approved request, Dec 1, 2026). Two failures still refuse, and nothing is recorded.
 
-0.7.0 (Dec 2, 2026): **`/reset-opportunities`** puts every opportunity on the service back in its start
-state, for every RM. Any RM whose plugin holds the service token can run it; the service also needs
-`DEMO_RESET_ENABLED=true`. Typed bare, it lists the leads and their states and says what goes (every RM's
-pulled documents, decisions, requests to the borrowers and memos; a released demo reply is taken out of the
-mailbox; the leads that start with a first pull are pulled and read by IDP again, as new IDP Applications);
-`/reset-opportunities confirm` does it, recorded under "Your name (RM)". The plugin's own code sends it
-(`POST /api/v1/admin/opportunities/reset` with the plugin's token), not the model: there is no MCP tool for
-it, and a run that another plugin, a schedule or another session starts is refused. Nothing is reset while a
-lead has a collection or an IDP read running. The name is not `/reset` because Claude Code already uses
-`/reset` as an alias of `/clear` (it would empty the chat instead); typing `/reset` shows this command in the
-list. Needs the service at 0.7.1 (the route); against 0.7.0 the command answers with the service's 404 and
-resets nothing.
+0.7.0 (Dec 2, 2026): **`/reset-opportunities`** puts every opportunity on the service back to "mail
+waiting", with nothing pulled (as Riverbend starts), for every RM. Any RM whose plugin holds the service token can
+run it; the service also needs `DEMO_RESET_ENABLED=true`. Typed bare, it lists the leads and their states and
+says what goes (every RM's pulled documents, decisions, requests to the borrowers and memos; a released demo
+reply is taken out of the mailbox); `/reset-opportunities confirm` does it, recorded under "Your name (RM)".
+Nothing is pulled or read by IDP until an RM pulls a lead's mail ("Pull in what they sent"), so a reset
+creates no IDP Application. The plugin's own code sends it (`POST /api/v1/admin/opportunities/reset` with the
+plugin's token), not the model: there is no MCP tool for it, and a run that another plugin, a schedule or
+another session starts is refused. Nothing is reset while a lead has a collection or an IDP read running. The
+name is not `/reset` because Claude Code already uses `/reset` as an alias of `/clear` (it would empty the
+chat instead). Needs the service at 0.7.1 (the route); against 0.7.0 the command answers that the service is
+older and resets nothing.
+
+0.7.1 (Dec 3, 2026, wording only): `/reset-opportunities` says the leads are back to "mail waiting", nothing
+pulled, matching the service's reset of every lead (service 0.7.1 as rebuilt on Dec 3).
 
 ## 1. Install in Claude Code
 
