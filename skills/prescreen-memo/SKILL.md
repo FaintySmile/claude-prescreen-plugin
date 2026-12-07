@@ -77,10 +77,17 @@ These items are always written the same way, so the RM never meets them for the 
   give each guarantor's wages with Form 1125-E, line 1, column (f) as the source, name the personal debt
   service as an estimate, and end with: "Only the guarantors' own wages are counted (policy 5.3)."
 - **A rate is written with two decimals**: "8.10%", "7.85%". In sections 1 and 9 the rate is
-  `request.rate_text` from the opportunity record (`request.rate_pct` written that way).
+  `request.rate_text` from the opportunity record (`request.rate_pct` written that way), followed by
+  "fixed": "60 months at 8.10% fixed (opportunity record)".
 - **Borrower's contribution (sections 2 and 3).** The amount comes from the opportunity record
   (`request.borrower_contribution`), cited "opportunity record". It is never worked out from the
   equipment cost and the loan.
+- **Existing loans (section 5).** Each loan on the current debt schedule gets one sentence before its
+  lien position: the lender (`debt_schedule.loan_N_lender`), the loan type (`loan_N_loan_type`), the
+  balance (`loan_N_current_balance`) and the monthly payment (`loan_N_monthly_payment`), cited "business
+  debt schedule": "Heartland Business Credit holds a term loan with a balance of $48,300 and a payment of
+  $3,002 a month (business debt schedule)." A loan with no balance and no payment is named with its
+  status (`loan_N_status`) instead of the two amounts.
 - **Lien position (section 5).** What an existing lender holds is quoted from the debt schedule field
   `debt_schedule.loan_N_collateral` in `check_run.fields`, cited "business debt schedule, collateral
   column". If that field is empty for a listed loan, write: "The debt schedule does not state the

@@ -45,7 +45,8 @@ numbers are the exception: step 4 always shows the server's numbers block.
 8. On a tool error, read the code before the colon and act on it (table below). Never retry blindly;
    never pass `force_new` unless the RM asks.
 9. **Say what the step calls for, and nothing you noticed besides.** Each step below lists what to
-   tell the RM: a missing record field at step 1; who sent what, the counts and what waits at step 2;
+   tell the RM: the borrower, owners and request, and a missing record field or the pull question, at
+   step 1; who sent what, the counts, what waits, the open items and the offer at step 2;
    the document questions and the figures at step 3; the numbers block at step 4; the structure line
    at step 5. What the deal waits for, and the request as returned, at step R. A failed check, a check
    that cannot be verified, a
@@ -69,12 +70,17 @@ large for one tool result). Follow it rather than guessing.
 ask the RM for what `start_prescreen` needs (borrower name and EIN, owners with %, loan type, amount,
 term, rate, purpose, equipment cost and where it comes from (the quote number), the borrower's
 contribution, the lender) and create it; never guess these.
-Say in one or two lines: the borrower and the request (amount, term, rate, with "opportunity record").
-The rate is written with two decimals, as `request.rate_text` gives it: "8.10%", "7.85%".
-Only if one is missing from the record (amount, term, rate, purpose, equipment cost, the borrower's
+Say in one or two lines: the borrower, its owners with their shares ("Sandra K. Villarreal 60%,
+Tomas E. Villarreal 40%"; one owner: "Herman L. Boyce, 100%") and the request (amount, term, rate), with
+"opportunity record". The rate is written with two decimals, as `request.rate_text` gives it: "8.10%",
+"7.85%".
+If one is missing from the record (amount, term, rate, purpose, equipment cost, the borrower's
 contribution, the owners with their %), name it and ask for it; when the RM gives it, write it with
 `update_opportunity` (`request` = the field, `actor` = "${user_config.rm_name}") and report any
-`warnings`. Do not work it out from other figures. Nothing is missing → no question.
+`warnings`. Do not work it out from other figures.
+Nothing is missing and nothing has been pulled yet (no documents; `state` "mail waiting") → one
+question: pull in what they sent? Nothing is missing and the mail was pulled before → no question; say
+where the deal stands from `opportunity_status`.
 
 ### 2. Pull in what they sent
 "Pull in what they sent" → `collect_documents` (default source; `fixtures` only if the RM says
@@ -86,6 +92,11 @@ Say: who sent what (sender, subject, in a line), the `summary` ("6 accepted, 2 n
 6 of 7"), the checks in one line with their counts as returned ("10 pass"; "14 pass" with two owners),
 and what now waits for the RM: how many document
 questions, and how many figures on which page. Then go on to step 3 in the same reply.
+Then read `opportunity_status` (the pull's result does not say it): name each open checklist item
+(`waiting_for`) by its label as returned ("Personal financial statement, Tomas E. Villarreal (40%
+owner)"). When nothing waits for the RM and `request_to_borrower.offered` is true, end with the offer:
+a request to the borrower for that item is ready; one question: show it? When nothing waits for the RM
+and no item is open, say the next step is the numbers.
 Use `mailbox_overview` when the RM asks what came in, what is unassigned, or why a message was not
 picked up (match terms).
 
@@ -154,7 +165,9 @@ and the numbers were presented, ask one question: approve the structure or send 
 approves: `record_decision` with target `{"type": "structure"}`, decision `confirm` and `reason` =
 `structure.one_line`; to send it back, `dispute` with the RM's reason. That only writes the opportunity
 log; nothing is sent. The server refuses an approval before the review is clear
-(`structure_not_offered`). Then say the next step is the memo.
+(`structure_not_offered`). Then say in one line that the structure is approved and recorded, and that
+the next step is the memo. Do not repeat the structure's figures there: they were shown, with their
+sources, before the RM approved.
 
 ### 6. The memo
 "Draft the memo" → the **prescreen-memo** skill. Close as the prescreen-memo skill says.

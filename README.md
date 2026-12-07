@@ -103,6 +103,12 @@ type next, nothing about another lead (service 0.8.0 also leaves the delivery st
 The requested rate is written with two decimals, "8.10%", from `request.rate_text` (service 0.8.0), in the
 opening line of step 1 and in memo sections 1 and 9; against an older service, `request.rate_pct` written that way.
 
+0.8.1 (Dec 7, 2026, skill text only; from the chat runs of Dec 7 against the Dec 5 sheets): step 1 names the
+owners with their shares and, while nothing has been pulled, asks one question: pull in what they sent? After a
+pull the chat names the open checklist items and, when nothing waits for the RM, offers the request the server
+offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
+section 5 gives each existing loan its lender, type, balance and monthly payment.
+
 ## 1. Install in Claude Code
 
 This repository is its own marketplace (`.claude-plugin/marketplace.json`, named `menelaus`). In Claude
