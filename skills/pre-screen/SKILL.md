@@ -22,6 +22,7 @@ numbers are the exception: step 4 always shows the server's numbers block.
    the document and page/line or sheet cell from `inputs[].source`, "quick spread", "policy n.n" or
    "opportunity record". If a figure is missing, say it is missing.
    The numbers block of step 4 is the server's text: paste it as it is, with the sources it carries.
+   So is the brief of the pipeline skill: paste it as it is; its figures need no source added.
 2. **`decision_target` is copied, never built.** Take it from `exceptions[]`,
    `review.pending_confirmations[]` or `review.idp_blocks[]` exactly as returned.
 3. **Decisions are the RM's.** Call `record_decision` only after the RM said so in this chat, with
@@ -48,15 +49,19 @@ numbers are the exception: step 4 always shows the server's numbers block.
    tell the RM: the borrower, owners and request, and a missing record field or the pull question, at
    step 1; who sent what, the counts, what waits, the open items and the offer at step 2;
    the document questions and the figures at step 3; the numbers block at step 4; the structure line
-   at step 5. What the deal waits for, and the request as returned, at step R. A failed check, a check
+   at step 5. What the deal waits for, and the request as returned, at step R.
+   For all leads at once (the pipeline skill): the progress lines and the brief, as the server
+   returns them. A failed check, a check
    that cannot be verified, a
    missing input and an IDP hold are part of those lists: name them. Add no observation of your own
    about identifiers, dates, codes, names, notes on a form or figures you compared yourself. Nothing
    is first said in the memo.
 10. **A request to the borrower is the server's text and the RM's decision.** Show it as returned:
     recipient, subject and body, unchanged. Send it only after the RM said so in this chat, about
-    that text ("Send it"). Never offer a request the server did not offer, never word one yourself,
-    and never suggest how a deal could be made to fit.
+    that text ("Send it"). One answer may approve several requests ("Send them all") when the text of
+    each is on screen in this chat: the pipeline skill, step 3. A text that was not shown is never sent.
+    Never offer a request the server did not offer, never word one yourself, and never suggest how a
+    deal could be made to fit.
 
 ## The steps
 
@@ -99,6 +104,11 @@ a request to the borrower for that item is ready; one question: show it? When no
 and no item is open, say the next step is the numbers.
 Use `mailbox_overview` when the RM asks what came in, what is unassigned, or why a message was not
 picked up (match terms).
+A lead the bulk run has processed (the **pipeline** skill) is already pulled, read and checked.
+When you come to such a lead from the queue, do not pull again and do not repeat steps 1 and 2: join
+at the step the queue's entry names. When the RM names such a lead outside the queue, read
+`opportunity_status` and join where it stands. Pull again only when the RM asks or the server shows
+new mail for the lead.
 
 ### 3. The RM's checkpoint
 Everything the RM settles here has IDP's reading behind it. One question at a time: **3a, then 3b**.
@@ -134,11 +144,12 @@ risk in the memo.
 - `idp_rule.agrees: false` on a check → mention that IDP's own rule disagrees.
 
 The dossier is complete (`dossier_complete`) when no document question, figure or IDP hold is open.
-Then say so in a line; the next step is the numbers.
+Then say so in a line; the next step is the numbers. When you work from the queue of the pipeline
+skill, do not stop there: go on to the queue's next entry in the same reply.
 
 ### 4. Run the numbers
-"Run the numbers" → `quick_spread` (as_of today unless the RM gives a date), then `policy_fit` with
-the same `as_of`. Paste the numbers block that `policy_fit` returns (`markdown.step_4_numbers`) as it
+"Run the numbers" → `quick_spread`, then `policy_fit`. Leave `as_of` out of every call unless the RM
+gives a date: the server then uses its own date, which is the date of this working day. Paste the numbers block that `policy_fit` returns (`markdown.step_4_numbers`) as it
 is: do not reword a row, drop a row, add a figure or add a sentence. It holds the cash flow, the
 policy table, the verdict and the method notes. A missing input shows there as "not available":
 that names it. The numbers end step 4. The structure is step 5, in the same reply: present it as
@@ -148,6 +159,11 @@ If `policy_fit` returns no structure because a rule is an Exception: paste the n
 is, then say "No structure is proposed while a rule is not met." If the server offers a request
 (`request_to_borrower.offered` is true in the `policy_fit` result), go to step R. Do not go to step 5, do not offer the memo, and do not say what would
 cure the rule. If the RM asks for the memo, say there is none while a rule is not met.
+
+If `policy_fit` returns no structure because a checklist item is open (`structure_held` is
+"open_item"; every rule may be met): paste the numbers block as it is, then say "No structure is
+proposed while a document is missing." If the server offers a request, go to step R. Do not go to
+step 5 and do not offer the memo.
 
 If IDP has not read the documents yet (`basis` is null; the result has `structure_pending` and no
 structure): do not paste the block. Say the documents are still being read, check the read with
@@ -167,7 +183,8 @@ approves: `record_decision` with target `{"type": "structure"}`, decision `confi
 log; nothing is sent. The server refuses an approval before the review is clear
 (`structure_not_offered`). Then say in one line that the structure is approved and recorded, and that
 the next step is the memo. Do not repeat the structure's figures there: they were shown, with their
-sources, before the RM approved.
+sources, before the RM approved. When you work from the queue of the pipeline skill, do not stop
+there: the queue's next entry, the question whether to draft the memo, follows in the same reply.
 
 ### 6. The memo
 "Draft the memo" → the **prescreen-memo** skill. Close as the prescreen-memo skill says.
@@ -182,10 +199,15 @@ your idea.
 is ready.
 "Show me the request" → `borrower_request`. Paste the recipient, the subject and the body as
 returned. One question: send it or not.
+When you come from the queue of the pipeline skill, show the request without waiting for "Show me
+the request": the RM has asked for the leads to be worked through.
 "Send it" → `send_borrower_request` with `request_id`, `to`, `subject` and `body` as returned and
 `actor` = "${user_config.rm_name}". Then say: sent, to whom, when.
 Nothing else: not how the service delivers mail, not what the borrower might answer, not what to
 type next, and nothing about another lead.
+One exception: when you work from the queue of the pipeline skill, the queue's next entry follows
+in the same reply, after the line that the request is sent. After "Send them all" that is the
+queue's other requests, shown together (the pipeline skill, step 3).
 When the RM asks to pull again, go to step 2: the server collects only what is new, and a later
 document of the same type replaces the earlier one. Say what arrived and what it replaced, from the
 result. After the pull, run the numbers again only when the RM asks (step 4).
@@ -193,9 +215,14 @@ result. After the pull, run the numbers again only when the RM asks (step 4).
 ## Resetting the leads
 
 There is no tool that resets an opportunity. When the RM asks to reset, restart or wipe the leads ("start over",
-"reset everything"), say only that they type `/reset-opportunities` (it lists the leads and what goes), then
-`/reset-opportunities confirm`; it resets every opportunity for every RM. After a note that the RM ran it,
-everything earlier in the chat about any lead no longer holds: read the lead again before saying anything.
+"reset everything"), say that they type `/reset-opportunities` (it lists the leads and what goes), then
+`/reset-opportunities confirm`; it resets the leads for every RM.
+A sitting is reset by its name: `/reset-opportunities day-1` lists what goes, and
+`/reset-opportunities day-1 confirm` sets the five leads to the start of day 1. Plain
+`/reset-opportunities` resets the three leads of the per-lead runs, as before. When the RM asks to
+reset, give both commands with what each does, and do not choose for the RM.
+After a note that the RM ran it, everything earlier in the chat about any lead no longer holds: read the
+lead again before saying anything.
 
 ## Errors → what to do
 
@@ -214,6 +241,9 @@ everything earlier in the chat about any lead no longer holds: read the lead aga
 | `not_blocking` / `acknowledgement_stale` | the rule no longer holds the review, or its values changed: read the status again |
 | `structure_not_offered` | the review is not clear yet, or the numbers were not presented on it: finish step 3, then run the numbers. With a rule not met there is no structure: step 4's last paragraph |
 | `rule_not_met` | `draft_memo` or `memo_parts` while a rule is an Exception: there is no memo while a rule is not met; say so, nothing else |
+| `open_item` | `draft_memo` or `memo_parts` while a checklist item is open: no structure and no memo while a document is missing; say so, nothing else |
+| `operation_running` | the bulk run is processing this lead (or a pull or read runs): wait until `batch_status` shows it through, then act |
+| `batch_not_found` / `no_batch` / `actor_required` | the bulk run: see the **pipeline** skill's error table |
 | `request_not_offered` / `request_changed` / `text_changed` / `recipient_mismatch` | the request is not the one the server offers now, or its text or recipient differs: `borrower_request` again, show it as returned, send only after the RM approves that text |
 | `actor_required` | `send_borrower_request` needs the RM's name in `actor` |
 | `documents_only` / `why_required` / `not_offered` | `suggest_decision` takes an open document question and a reason; nothing else |

@@ -5,7 +5,7 @@ description: Test a pre-screen's quick-spread metrics against the bank's credit 
 
 # Policy fit and structure
 
-Call `policy_fit` (same `opportunity_id` and `as_of` as the quick spread). The server tests every rule
+Call `policy_fit` (same `opportunity_id` as the quick spread; leave `as_of` out, as in step 4). The server tests every rule
 of the loan type, walks the rate guidance, reads the approval level and copies the conditions and
 covenants. **Report what it returns; do not re-test a limit, recompute a rate or rebuild the table.**
 

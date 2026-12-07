@@ -16,13 +16,15 @@ in the chat (in this stage nothing leaves the service); nothing is sent to credi
 | `hooks/prescreen.tsx` | The guard on the model's calls: a decision only on a target the server is asking about, a confirmed figure equal to the one on record, the RM's name as the actor, no `force_new`; a request to the borrower recorded as sent only if it is the one the server offers now, its text unchanged, to the borrower on record. Also the `/reset-opportunities` command (0.7.0). Code, not a prompt; it draws nothing |
 | `skills/pre-screen` | The six steps in the chat and step R (the request to the borrower), one question at a time (the document questions, then the figures with the review link, then the structure), and the rules (no figure without a source, decisions only on the RM's word, nothing recorded twice, nothing said beyond what the step calls for, a request only as the server words it) |
 | `skills/policy-fit` | Steps 4 and 5 as the server computes them: the numbers block pasted as returned (cash flow with sources, global cash flow, the policy table, the verdict, the method notes), then the structure line quoted as returned |
+| `skills/pipeline` | All leads at once (0.9.0): "Process the unread mail from my leads" starts the server's bulk run (`process_mail`), the server's progress lines while it runs, its brief pasted as returned, then the queue of open decisions, one at a time, each handed to its step of the pre-screen skill; "Show my leads" reads the brief again (`pipeline_brief`). "Send them all" sends only texts that are on screen |
 | `skills/prescreen-memo` | The nine-section memo: fixed wording (including the RM's decisions and the ask), the closed lists of sections 7 and 8, the only two reasons to stop before drafting, `draft_memo` to Word and PDF, a four-item close |
 | `tests/prescreen.test.tsx` | The guard's and `/reset-opportunities`' tests against a stand-in server (`claude plugin test`) |
 
 Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunity`, `opportunity_status`,
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
 `run_checks`, `quick_spread`, `policy_fit`, `memo_parts`, `review_link`, `credit_policy`, `draft_memo`,
-`borrower_request` and `send_borrower_request` (since 0.6.0),
+`borrower_request` and `send_borrower_request` (since 0.6.0), `process_mail`, `batch_status` and
+`pipeline_brief` (since 0.9.0, service 0.9.0),
 `workbench_view` (with `compact: true`: the steps, the stage and what waits), and for the review page and
 in-chat views `evidence_image` and `document_image`. Their shapes: `../microservice/docs/PLUGIN_CONTRACT.md`.
 
@@ -44,6 +46,26 @@ Catering (the first numbers do not meet rules 5.1 and 5.3). While a rule is not 
 and no memo; for an open item or rule 5.1/5.3 the server offers a request to the borrower (step R). After the
 reply, "Pull in what they sent" collects only what is new; a later debt schedule replaces the earlier one.
 
+### Day 1 of the three-day story: all leads at once (0.9.0)
+
+A second storyline (change request of Dec 6, 2026). `/reset-opportunities day-1 confirm` sets up the sitting:
+five leads (the three above, Maumee Valley Machine Works and Allegheny Sign & Lighting), each with its first
+mail waiting, and Monday, November 30, 2026 as the service's today; a request recorded as sent places no reply.
+
+| Step | The RM types | Claude answers with |
+|---|---|---|
+| 1 | "Process the unread mail from my leads." | One line that the mail of 5 leads is being processed, then the server's progress lines ("3 of 5 leads processed: …") |
+| 2 | | The server's brief as returned (one row per lead: documents, DSCR and global DSCR, next step), then the first entry of the queue: Allegheny Sign's request |
+| 3 | "Send it." (four times, or "Send them all.") | One line per request (sent, to whom, November 30, 2026), then the next request; after the fourth, Riverbend's document questions |
+| 4 | "Accept the PFS, leave out the K-1." / "All six match." | Riverbend's review, as in step 3 above; no pull: the run has done it |
+| 5, 6 | | The numbers block (as of November 30, 2026) and the structure, without "Run the numbers"; the RM: "Approve the structure." |
+| 7 | "Draft it." | The memo, dated "Pre-screen of November 30, 2026" from `memo_parts` |
+| end | "Show my leads." | The brief: four requests sent, waiting on the borrower; one memo drafted |
+
+The bulk run decides, sends and drafts nothing: it pulls, has IDP read, runs the checks and computes the
+numbers. A figure that rests on something still waiting for the RM is marked "preliminary" by the server. Plain
+`/reset-opportunities confirm` keeps doing what it did: the three leads, the real date; the two sitting leads go.
+
 - One question at a time: 3a, then 3b, then the approval. One instruction may settle the items it names:
   "All six match" confirms six figures.
 - **Seeing the page.** A figure is confirmed only after the RM saw its page. Claude gives `review_link`
@@ -61,6 +83,7 @@ reply, "Pull in what they sent" collects only what is new; a later debt schedule
 | Steps, stage, what needs the RM | the service (`workbench_view`) | Which step the deal is on, which document questions are open, which figures need the RM's eyes (on a hand-written PFS the six of a fixed list; elsewhere hand-written or under 0.95 confidence, in use) and what IDP held back: computed by the server |
 | Decision guard | this plugin | A `record_decision` from the model is refused unless its target and option are ones the server offers now and a confirmed figure equals the one on record; the actor is always "Your name (RM)"; `force_new` is refused |
 | Server-side gates | the service | The structure can be approved only once the review is clear and the numbers were presented; an IDP rule is acknowledged only with a reason |
+| The brief, its queue, the progress lines | the service (`batch_status`, `pipeline_brief`) | One state per lead from a fixed list of twelve, the row order, the counts, the words: the same on every run |
 | `policy_fit`, `memo_parts` | the service | The rule tests, the rate walk, the structure line with the lien position, the numbers block of step 4 (`markdown.step_4_numbers`) and memo sections 3, 6, 7 and 8 are computed, not composed |
 | Review page | the service, opened by `review_link` | Each figure outlined on its page, with the buttons, in a browser, no account |
 

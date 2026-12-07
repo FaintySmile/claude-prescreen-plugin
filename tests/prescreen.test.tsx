@@ -345,3 +345,75 @@ test('/reset-opportunities: a run another plugin, a schedule or a peer session s
   expect(typed.text).toContain('did not answer in time')
   expect(fetches).toBe(1)
 })
+
+// ------------------------------------------------------------------ the sittings and the bulk run (Dec 6, 2026)
+
+const SITTINGS = { current: null, sittings: [
+  { name: 'day-1', in_force: true, date: '2026-11-30', weekday: 'Monday', title: 'Day 1: five leads', leads: ['opp-riverbend-2026-001', 'opp-maumee-valley-2026-001'] },
+  { name: 'day-2', in_force: false, date: '2026-12-02', weekday: 'Wednesday', title: 'Day 2', leads: [] },
+] }
+const SAT = { reset: true, actor: 'Elena Brooks', count: 2, sitting: { name: 'day-1', date: '2026-11-30' }, removed: [], opportunities: [
+  { opportunity_id: 'opp-riverbend-2026-001', borrower: 'Riverbend Roofing Systems, Inc.', mail_placed: 0 },
+  { opportunity_id: 'opp-maumee-valley-2026-001', borrower: 'Maumee Valley Machine Works, Inc.', mail_placed: 1 },
+] }
+
+test('/reset-opportunities day-1: it lists what the sitting sets up; with confirm the service sets it, under the RM', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  restService(on, fetched, f => (f.method === 'GET' ? { status: 200, body: SITTINGS } : { status: 200, body: SAT }))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const preview = await $.command.run({ command: 'reset-opportunities', args: 'day-1' })
+  expect(preview.text).toContain('This sets up the sitting day-1 for every RM: Monday, November 30, 2026 becomes the service\'s today')
+  expect(preview.text).toContain('- opp-maumee-valley-2026-001')
+  expect(preview.text).toContain('Type /reset-opportunities day-1 confirm to go ahead.')
+  expect(fetched.every(f => f.method === 'GET')).toBe(true)
+
+  // "day-1 confirm" is a reset, not a request for the listing (it was, before 0.9.0)
+  const done = await $.command.run({ command: 'reset-opportunities', args: 'Day-1  confirm' })
+  expect(done.text).toContain('Reset by Elena Brooks to the sitting day-1, Monday, November 30, 2026: 2 leads with mail waiting, nothing pulled.')
+  expect(done.text).toContain('Maumee Valley Machine Works, Inc.: its first mail is in the mailbox')
+  expect(done.context?.[0]).toContain('its today is Monday, November 30, 2026')
+  const post = fetched.at(-1)!
+  expect(`${post.method} ${post.url}`).toBe('POST http://127.0.0.1:8765/api/v1/admin/opportunities/reset')
+  expect(post.body).toEqual({ actor: 'Elena Brooks', sitting: 'day-1' })
+  expect(post.auth).toBe('Bearer test-token')
+  expect(calls.length).toBe(0)
+  expect(ran.length).toBe(0)
+})
+
+test('/reset-opportunities with a sitting that is not set up, or an unknown word: the sittings are listed, nothing is reset', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  let sittings: { status: number; body: unknown } = { status: 200, body: SITTINGS }
+  restService(on, fetched, f => (f.method === 'GET' ? sittings : { status: 500, body: {} }))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  for (const args of ['day-2 confirm', 'day-3', 'everything', 'day-1 now']) {
+    const r = await $.command.run({ command: 'reset-opportunities', args })
+    expect(r.text).toContain('Nothing was reset. The sittings there are:')
+    expect(r.text).toContain('- day-1: Monday, November 30, 2026, Day 1: five leads')
+    expect(r.text).toContain('- day-2: Wednesday, December 2, 2026, Day 2 (not set up on this service yet)')
+  }
+  expect(fetched.some(f => f.method === 'POST')).toBe(false)
+  // an older service: no sittings
+  sittings = { status: 404, body: { detail: 'Not Found' } }
+  expect((await $.command.run({ command: 'reset-opportunities', args: 'day-1 confirm' })).text).toContain('needs service 0.9.0): nothing was reset')
+  expect(fetched.some(f => f.method === 'POST')).toBe(false)
+})
+
+test('process_mail runs under the RM who gave the command, whatever the model typed', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const r = await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__process_mail', actor: 'the assistant' })
+  expect(r.deny).toBeUndefined()
+  expect(ran.at(-1)?.actor).toBe('Elena Brooks')
+  // the status and the brief only read: they pass untouched, with no read of their own
+  await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__batch_status', batch_id: 'batch_1', done: 2 })
+  await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__pipeline_brief' })
+  expect(ran.length).toBe(3)
+  expect(calls.length).toBe(0)
+})

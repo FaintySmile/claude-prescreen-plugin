@@ -27,7 +27,7 @@ the RM's confirmations in `check_run.review.confirmed`), `quick_spread`, `credit
 
 ## Assembled sections come from the server
 
-Call `memo_parts` (same `as_of` as the quick spread). Its `markdown` holds four blocks, built by the
+Call `memo_parts` (leave `as_of` out, as in step 4). Its `markdown` holds four blocks, built by the
 server from the payloads: `section_3_proposed_structure` (the table, conditions, covenants),
 `section_6_policy_fit` (the table and its closing sentence), `section_7_key_risks` and
 `section_8_still_needed` (the closed lists, each row included only when its trigger is true).
@@ -64,6 +64,10 @@ DRAFT for RM review. Every figure names its source document. Estimates are marke
 
 Nine sections, in this order. Relationship value is left out (no bank relationship data in the
 pre-screen); the advance rate stands in for LTV.
+
+The date in the line "Pre-screen of <Month D, YYYY>" is the server's: take it from `memo_parts` as
+returned (`markdown.date_line`, "Pre-screen of November 30, 2026"). Do not use a date you know from
+elsewhere.
 
 ## Fixed wording
 

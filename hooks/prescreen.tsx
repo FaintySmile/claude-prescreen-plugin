@@ -13,6 +13,11 @@
 //   start: "mail waiting", nothing pulled (Dec 3, 2026). The plugin's code sends it (the service's REST route, with the plugin's own token, under the
 //   RM's configured name); there is no MCP tool for it, so the model cannot reset anything. Bare, it lists what
 //   would go; `/reset-opportunities confirm` does it. (`/reset` itself is Claude Code's alias of `/clear`.)
+//   With a sitting of the demo story (Dec 6, 2026): `/reset-opportunities day-1` lists what it sets up, and
+//   `/reset-opportunities day-1 confirm` sets it: its leads, their mail, and the sitting's date as the service's
+//   today. A sitting that does not exist or is not set up yet lists the sittings there are and resets nothing.
+//
+// - `process_mail` (the bulk run, Dec 6, 2026) carries the RM who gave the command: the configured name.
 //
 // A weaker model changes none of it.
 import type { CommandRunInput, CommandRunResult, EngineInterface, PluginOptions, Register } from 'claude-code'
@@ -20,7 +25,7 @@ import type { CommandRunInput, CommandRunResult, EngineInterface, PluginOptions,
 // the server's tools, under either name the session may list them by: the plugin's own server
 // (mcp__plugin_prescreen_prescreen__*) or one added with `claude mcp add prescreen`
 const TOOL = /^mcp__(?:plugin_prescreen_)?prescreen__([a-z_]+)$/
-const SETS_ACTOR = new Set(['record_decision', 'update_opportunity', 'draft_memo', 'review_link', 'send_borrower_request'])
+const SETS_ACTOR = new Set(['record_decision', 'update_opportunity', 'draft_memo', 'review_link', 'send_borrower_request', 'process_mail'])
 
 type Engine = EngineInterface
 type Json = Record<string, any>
@@ -170,13 +175,97 @@ const refused = (r: Reply): string => {
   return `${err.message ?? `The service answered ${r.status}`}${err.code ? ` (${err.code})` : ''}.`
 }
 
+// "2026-11-30" -> "Monday, November 30, 2026"
+const dayText = (iso: unknown): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? ''))
+  if (!m) return String(iso ?? '')
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+    .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+}
+
+const sittingLines = (sittings: Json[]): string[] =>
+  sittings.map(s => `- ${String(s.name)}: ${dayText(s.date)}${s.title ? `, ${String(s.title)}` : ''}${s.in_force ? '' : ' (not set up on this service yet)'}`)
+
+// /reset-opportunities <sitting> [confirm] (Dec 6, 2026): a sitting of the demo story
+async function sittingCommand($: Engine, options: PluginOptions, rm: string, words: string[]): Promise<CommandRunResult> {
+  const name = words[0] ?? ''
+  const confirm = words.length === 2 && words[1] === 'confirm'
+  let list: Reply
+  try {
+    list = await service($, options, 'GET', '/api/v1/admin/sittings')
+  } catch (err) {
+    return { text: `prescreen: the service at ${String(options.service_url)} did not answer (${String(err).slice(0, 120)}). Nothing was reset.`, isTextDisplayOnly: true }
+  }
+  if (list.status === 404) {
+    return { text: 'prescreen: this service has no sittings (it needs service 0.9.0): nothing was reset. Redeploy the service first.', isTextDisplayOnly: true }
+  }
+  if (list.status !== 200 || !Array.isArray(list.body?.sittings)) {
+    return { text: `prescreen: ${refused(list)} Nothing was reset.`, isTextDisplayOnly: true }
+  }
+  const sittings: Json[] = list.body!.sittings
+  const found = sittings.find(s => String(s.name).toLowerCase() === name)
+  const usage = words.length > 2 || (words.length === 2 && !confirm)
+  if (!found || !found.in_force || usage) {
+    const why = usage ? `"/${RESET} ${words.join(' ')}" is not a reset this command knows.`
+      : !found ? `There is no sitting "${name}" on this service.` : `The sitting "${name}" is not set up on this service yet.`
+    return {
+      text: [
+        `${why} Nothing was reset. The sittings there are:`,
+        ...sittingLines(sittings),
+        '',
+        `/${RESET} <sitting> lists what a sitting sets up; /${RESET} <sitting> confirm sets it. /${RESET} confirm resets the leads of the per-lead runs, at the real date.`,
+      ].join('\n'),
+      isTextDisplayOnly: true,
+    }
+  }
+  if (!confirm) {
+    return {
+      text: [
+        `This sets up the sitting ${String(found.name)} for every RM: ${dayText(found.date)} becomes the service's today, until the next reset.`,
+        ...(found.leads ?? []).map((l: unknown) => `- ${String(l)}`),
+        '',
+        'Each of these leads goes back to "mail waiting", with nothing pulled, no decision, no request and no memo; the mail of the sitting is in the mailbox. A request recorded as sent places no reply. Every other lead is emptied; a lead that exists only in a sitting goes.',
+        '',
+        `Type /${RESET} ${String(found.name)} confirm to go ahead.`,
+      ].join('\n'),
+      isTextDisplayOnly: true,
+    }
+  }
+  let r: Reply
+  try {
+    r = await service($, options, 'POST', '/api/v1/admin/opportunities/reset', { actor: rm || 'RM', sitting: String(found.name) })
+  } catch (err) {
+    return { text: `prescreen: the service did not answer in time (${String(err).slice(0, 120)}). The opportunities may be partly reset: run /${RESET} ${String(found.name)} confirm again.`, isTextDisplayOnly: true }
+  }
+  if (r.status !== 200 || r.body?.reset !== true) {
+    return { text: `prescreen: ${refused(r)}`, isTextDisplayOnly: true }
+  }
+  const done: Json[] = r.body.opportunities ?? []
+  const day = dayText(r.body.sitting?.date ?? found.date)
+  return {
+    text: [
+      `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: ${done.length} leads with mail waiting, nothing pulled.`,
+      ...done.map(o => `- ${String(o.borrower)}${o.mail_placed ? ': its first mail is in the mailbox' : ''}`),
+    ].join('\n'),
+    context: [
+      `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. Every lead is back to "mail waiting", with nothing pulled. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Use the service's date as today, not the date you know from elsewhere. Read the leads again before saying anything about them.`,
+    ],
+    isTextDisplayOnly: true,
+  }
+}
+
 export async function resetCommand($: Engine, e: CommandRunInput, options: PluginOptions, rm: string): Promise<CommandRunResult> {
   // the engine stamps every run's origin; the test kit's $.command.run leaves it out
   const origin = (e as Partial<CommandRunInput>).origin?.kind
   if (origin !== undefined && !PERSON.has(origin)) {
     return { text: `prescreen: /${RESET} runs only when an RM types it.`, isTextDisplayOnly: true }
   }
-  if (String(e.args ?? '').trim().toLowerCase() !== 'confirm') {
+  // bare: the listing; "confirm": every lead, the real date; "<sitting> [confirm]": a sitting (Dec 6, 2026)
+  const words = String(e.args ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length && !(words.length === 1 && words[0] === 'confirm')) {
+    return sittingCommand($, options, rm, words)
+  }
+  if (!words.length) {
     let list: Reply
     try {
       list = await service($, options, 'GET', '/api/v1/opportunities')
@@ -192,9 +281,9 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
         `This resets every opportunity on the pre-screen service (${opps.length}):`,
         ...opps.map(o => `- ${String(o.borrower)} (${String(o.opportunity_id)}), now "${String(o.state)}"`),
         '',
-        'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to "mail waiting" with nothing pulled, until an RM pulls its mail. A demo reply already released is taken out of the mailbox.',
+        'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to "mail waiting" with nothing pulled, until an RM pulls its mail. A demo reply already released is taken out of the mailbox. A lead that exists only in a sitting of the demo story goes, with its mail, and the service is back at the real date.',
         '',
-        `Type /${RESET} confirm to go ahead.`,
+        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1.`,
       ].join('\n'),
       isTextDisplayOnly: true,
     }
@@ -212,10 +301,12 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
     return { text: `prescreen: ${refused(r)}`, isTextDisplayOnly: true }
   }
   const done: Json[] = r.body.opportunities ?? []
+  const removed: Json[] = r.body.removed ?? []
   return {
     text: [
       `Reset by ${String(r.body.actor)}: all ${done.length} opportunities are back to "mail waiting", nothing pulled.`,
       ...done.map(o => `- ${String(o.borrower)}${o.reply_withdrawn ? ': the released reply was taken out of the mailbox' : ''}`),
+      ...(removed.length ? [`Removed with their mail (they exist only in a sitting): ${removed.map(o => String(o.borrower ?? o.opportunity_id)).join(', ')}.`] : []),
     ].join('\n'),
     context: [
       `The RM ran /${RESET}: every opportunity on the pre-screen service is back to "mail waiting", with nothing pulled. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Read a lead again (opportunity_status, or workbench_view with compact: true) before saying anything about it.`,
@@ -230,8 +321,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: RESET,
-      description: 'Put every pre-screen opportunity back to "mail waiting", nothing pulled, for every RM (asks to confirm)',
-      argumentHint: '[confirm]',
+      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1). Asks to confirm',
+      argumentHint: '[day-1] [confirm]',
     })
     return next(e)
   }).catch(($, e, next) => next(e))
