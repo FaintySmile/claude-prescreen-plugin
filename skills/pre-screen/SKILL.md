@@ -70,6 +70,7 @@ ask the RM for what `start_prescreen` needs (borrower name and EIN, owners with 
 term, rate, purpose, equipment cost and where it comes from (the quote number), the borrower's
 contribution, the lender) and create it; never guess these.
 Say in one or two lines: the borrower and the request (amount, term, rate, with "opportunity record").
+The rate is written with two decimals, as `request.rate_text` gives it: "8.10%", "7.85%".
 Only if one is missing from the record (amount, term, rate, purpose, equipment cost, the borrower's
 contribution, the owners with their %), name it and ask for it; when the RM gives it, write it with
 `update_opportunity` (`request` = the field, `actor` = "${user_config.rm_name}") and report any
@@ -170,7 +171,8 @@ is ready.
 returned. One question: send it or not.
 "Send it" → `send_borrower_request` with `request_id`, `to`, `subject` and `body` as returned and
 `actor` = "${user_config.rm_name}". Then say: sent, to whom, when.
-Nothing else. Do not say what the borrower might answer.
+Nothing else: not how the service delivers mail, not what the borrower might answer, not what to
+type next, and nothing about another lead.
 When the RM asks to pull again, go to step 2: the server collects only what is new, and a later
 document of the same type replaces the earlier one. Say what arrived and what it replaced, from the
 result. After the pull, run the numbers again only when the RM asks (step 4).

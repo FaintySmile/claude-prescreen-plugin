@@ -76,6 +76,8 @@ These items are always written the same way, so the RM never meets them for the 
   and name no regulation. With several guarantors (`global_cash_flow.guarantors` in the quick spread),
   give each guarantor's wages with Form 1125-E, line 1, column (f) as the source, name the personal debt
   service as an estimate, and end with: "Only the guarantors' own wages are counted (policy 5.3)."
+- **A rate is written with two decimals**: "8.10%", "7.85%". In sections 1 and 9 the rate is
+  `request.rate_text` from the opportunity record (`request.rate_pct` written that way).
 - **Borrower's contribution (sections 2 and 3).** The amount comes from the opportunity record
   (`request.borrower_contribution`), cited "opportunity record". It is never worked out from the
   equipment cost and the loan.

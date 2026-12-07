@@ -97,6 +97,12 @@ older and resets nothing.
 0.7.1 (Dec 3, 2026, wording only): `/reset-opportunities` says the leads are back to "mail waiting", nothing
 pulled, matching the service's reset of every lead (service 0.7.1 as rebuilt on Dec 3).
 
+0.8.0 (Dec 7, 2026, skill text only; change request of Dec 5, 2026): after "Send it" the chat says sent, to
+whom, when, and nothing else: not how the service delivers mail, not what the borrower might answer, not what to
+type next, nothing about another lead (service 0.8.0 also leaves the delivery state out of the tool results).
+The requested rate is written with two decimals, "8.10%", from `request.rate_text` (service 0.8.0), in the
+opening line of step 1 and in memo sections 1 and 9; against an older service, `request.rate_pct` written that way.
+
 ## 1. Install in Claude Code
 
 This repository is its own marketplace (`.claude-plugin/marketplace.json`, named `menelaus`). In Claude

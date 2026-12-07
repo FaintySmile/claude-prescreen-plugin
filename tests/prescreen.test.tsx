@@ -50,7 +50,7 @@ const REQUEST = {
   request_id: 'req_2f253fef189ad24a',
   to: { name: 'Sandra K. Villarreal', email: 'svillarreal@greatlakesprint.example.com', display: 'Sandra K. Villarreal <svillarreal@greatlakesprint.example.com>' },
   subject: 'Great Lakes Print & Packaging - one document still needed',
-  body: 'Sandra,\n\nThank you for the documents you sent on December 9, 2026. ... Everything else on the list is in.\n\nThank you,\nElena\n',
+  body: 'Sandra,\n\nThank you for the documents you sent on November 25, 2026. ... Everything else on the list is in.\n\nThank you,\nElena\n',
 }
 
 const TOOLS = ['workbench_view', 'opportunity_status', 'record_decision', 'review_link', 'run_checks', 'update_opportunity', 'draft_memo', 'borrower_request', 'send_borrower_request'].map(name => ({
