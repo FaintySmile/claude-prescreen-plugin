@@ -16,6 +16,10 @@
 //   With a sitting of the demo story (Dec 6, 2026): `/reset-opportunities day-1` lists what it sets up, and
 //   `/reset-opportunities day-1 confirm` sets it: its leads, their mail, and the sitting's date as the service's
 //   today. A sitting that does not exist or is not set up yet lists the sittings there are and resets nothing.
+//   `day-2` (Dec 8, 2026) starts where day 1 ends, with two replies waiting: its texts say so instead of "mail
+//   waiting, nothing pulled", in the words the service lists for it (`sets_up`). The end of day 1 is stored on
+//   the service; where it is not stored yet, the listing says how long building it takes, the first confirm
+//   starts the build and resets nothing, and the RM confirms again when it is stored.
 //
 // - `process_mail` (the bulk run, Dec 6, 2026) carries the RM who gave the command: the configured name.
 //
@@ -172,6 +176,10 @@ const refused = (r: Reply): string => {
     const busy = Object.keys(err.opportunities ?? {})
     return `Nothing was reset: a collection or an IDP read is running${busy.length ? ` (${busy.join(', ')})` : ''}. Wait until it ends, then run /${RESET} confirm again.`
   }
+  if (r.status === 409 && err.code === 'sitting_preparing') {
+    const name = String(err.sitting ?? 'a sitting')
+    return `Nothing was reset: the start of the sitting ${name} is being built on this service${minutes(err.start) ? ` (${minutes(err.start)} in all)` : ''}. /${RESET} ${name} shows when it is stored.`
+  }
   return `${err.message ?? `The service answered ${r.status}`}${err.code ? ` (${err.code})` : ''}.`
 }
 
@@ -181,6 +189,38 @@ const dayText = (iso: unknown): string => {
   if (!m) return String(iso ?? '')
   return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
     .toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+}
+
+// "day-1" -> "day 1": a sitting's name inside a sentence
+const dayName = (name: unknown): string => String(name ?? '').replace(/-/g, ' ')
+
+const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
+const word = (n: number): string => WORDS[n] ?? String(n)
+
+// how long building a stored start takes, as the service estimates it: "about 6 minutes"
+const minutes = (start: Json | null | undefined): string => {
+  const n = Number(start?.estimate_minutes)
+  return Number.isFinite(n) && n > 0 ? `about ${n} minute${n === 1 ? '' : 's'}` : ''
+}
+
+// A sitting that starts where another ends (day-2): what the listing says about its stored start. Nothing when
+// it is stored: the reset puts it back in seconds.
+function startLines(found: Json): string[] {
+  const start: Json | undefined = found.start && typeof found.start === 'object' ? found.start : undefined
+  if (!start || start.state === 'stored') return []
+  const before = dayName(start.after)
+  const confirm = `/${RESET} ${String(found.name)} confirm`
+  const long = minutes(start) || 'some minutes'
+  if (start.state === 'preparing') {
+    return ['', `The end of ${before} is being built on this service now${start.step ? ` (${String(start.step)})` : ''}: ${long} in all. Until it is stored no lead can be worked on. Type ${confirm} when it is done.`]
+  }
+  if (start.would === 'capture') {
+    return ['', `The end of ${before} is not stored on this service yet. The leads stand there now, so the confirm keeps them as the stored start and resets at once.`]
+  }
+  const why = start.state === 'failed' ? `The last build of the end of ${before} failed${start.error ? ` (${String(start.error).slice(0, 200)})` : ''}.`
+    : start.state === 'stale' ? `The end of ${before} stored on this service was made from other inputs.`
+      : `The end of ${before} is not stored on this service yet.`
+  return ['', `${why} The first confirm builds it and resets nothing: the service plays ${before} by script, ${long}, and until it is stored no lead can be worked on. Then type ${confirm} again; from then on the reset takes seconds.`]
 }
 
 const sittingLines = (sittings: Json[]): string[] =>
@@ -224,7 +264,12 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
         `This sets up the sitting ${String(found.name)} for every RM: ${dayText(found.date)} becomes the service's today, until the next reset.`,
         ...(found.leads ?? []).map((l: unknown) => `- ${String(l)}`),
         '',
-        'Each of these leads goes back to "mail waiting", with nothing pulled, no decision, no request and no memo; the mail of the sitting is in the mailbox. A request recorded as sent places no reply. Every other lead is emptied; a lead that exists only in a sitting goes.',
+        // a sitting says in its own words what it sets up (day-2: the end of day 1, two replies waiting); one that
+        // says nothing begins with the mail waiting, as day-1 does
+        typeof found.sets_up === 'string' && found.sets_up
+          ? found.sets_up
+          : 'Each of these leads goes back to "mail waiting", with nothing pulled, no decision, no request and no memo; the mail of the sitting is in the mailbox. A request recorded as sent places no reply. Every other lead is emptied; a lead that exists only in a sitting goes.',
+        ...startLines(found),
         '',
         `Type /${RESET} ${String(found.name)} confirm to go ahead.`,
       ].join('\n'),
@@ -237,18 +282,51 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
   } catch (err) {
     return { text: `prescreen: the service did not answer in time (${String(err).slice(0, 120)}). The opportunities may be partly reset: run /${RESET} ${String(found.name)} confirm again.`, isTextDisplayOnly: true }
   }
+  if (r.status === 202 && r.body?.reset === false && r.body?.preparing) {
+    // the stored start is not there yet: the service builds it first (it plays the day before by script) and
+    // has reset nothing
+    const start: Json = r.body.preparing
+    const before = dayName(start.after)
+    const long = minutes(start) || 'some minutes'
+    return {
+      text: `Nothing was reset yet. The end of ${before} is not stored on this service, so the service is building it now: it plays ${before} by script, ${long} in all${start.step ? ` (now: ${String(start.step)})` : ''}. Until it is stored no lead can be worked on. /${RESET} ${String(found.name)} shows where it stands; when it is stored, type /${RESET} ${String(found.name)} confirm again, and the reset takes seconds.`,
+      context: [
+        `The RM ran /${RESET} ${String(found.name)}, and nothing was reset yet: the pre-screen service is building the start of that sitting by playing ${before} by script, ${long}. Until the RM has run the reset again, the leads change under that script and the service refuses pulls, runs and decisions: do not read or work on a lead, and say so if the RM asks for one.`,
+      ],
+      isTextDisplayOnly: true,
+    }
+  }
   if (r.status !== 200 || r.body?.reset !== true) {
     return { text: `prescreen: ${refused(r)}`, isTextDisplayOnly: true }
   }
   const done: Json[] = r.body.opportunities ?? []
   const day = dayText(r.body.sitting?.date ?? found.date)
+  const still = 'Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Use the service\'s date as today, not the date you know from elsewhere. Read the leads again before saying anything about them.'
+  const mailLine = (o: Json): string =>
+    `- ${String(o.borrower)}${o.mail_placed ? (o.mail_kind === 'reply' ? ': its reply is in the mailbox' : ': its first mail is in the mailbox') : ''}`
+  const start: Json | undefined = r.body.start && typeof r.body.start === 'object' ? r.body.start : undefined
+  if (start) {
+    // a sitting that starts where another ends (day-2): the leads stand there, some with mail waiting
+    const before = dayName(start.after)
+    const waiting = Number(r.body.mail_waiting ?? done.filter(o => o.mail_placed).length)
+    return {
+      text: [
+        `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: ${done.length} leads at the end of ${before}, ${waiting} of them with mail waiting.`,
+        ...done.map(mailLine),
+      ].join('\n'),
+      context: [
+        `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. The leads stand where ${before} left them, and ${word(waiting)} of them ${waiting === 1 ? 'has' : 'have'} mail waiting. ${still}`,
+      ],
+      isTextDisplayOnly: true,
+    }
+  }
   return {
     text: [
       `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: ${done.length} leads with mail waiting, nothing pulled.`,
-      ...done.map(o => `- ${String(o.borrower)}${o.mail_placed ? ': its first mail is in the mailbox' : ''}`),
+      ...done.map(mailLine),
     ].join('\n'),
     context: [
-      `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. Every lead is back to "mail waiting", with nothing pulled. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Use the service's date as today, not the date you know from elsewhere. Read the leads again before saying anything about them.`,
+      `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. Every lead is back to "mail waiting", with nothing pulled. ${still}`,
     ],
     isTextDisplayOnly: true,
   }
@@ -283,7 +361,7 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
         '',
         'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to "mail waiting" with nothing pulled, until an RM pulls its mail. A demo reply already released is taken out of the mailbox. A lead that exists only in a sitting of the demo story goes, with its mail, and the service is back at the real date.',
         '',
-        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1.`,
+        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1 or /${RESET} day-2.`,
       ].join('\n'),
       isTextDisplayOnly: true,
     }
@@ -321,8 +399,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: RESET,
-      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1). Asks to confirm',
-      argumentHint: '[day-1] [confirm]',
+      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1, day-2). Asks to confirm',
+      argumentHint: '[day-1|day-2] [confirm]',
     })
     return next(e)
   }).catch(($, e, next) => next(e))

@@ -77,6 +77,12 @@ A "no" ("do not send", "skip", "not now") is not recorded anywhere: the entry st
 queue. Pass over it for the rest of this chat and take the next one; come back to it only if the RM
 asks. If the RM names a lead, go to that lead.
 
+"Next", while you work from the queue → `pipeline_brief`; take the first entry of `queue[]` that
+the RM has not declined in this chat, as after any answer. The RM says it after a memo: the memo's
+closing items end the reply, and the next lead waits for this word. Said while a question of yours
+is open, pass over that entry for this chat and record nothing: it is not a send-back, a dispute
+or an acknowledgement. Do not paste the brief again for it.
+
 When no entry is left that the RM has not declined, say so in one line and stop. Do not suggest what
 to do next. After a memo, and after a brief the RM asked for with "show my leads", add nothing.
 

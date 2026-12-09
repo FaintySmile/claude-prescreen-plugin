@@ -220,10 +220,12 @@ result. After the pull, run the numbers again only when the RM asks (step 4).
 There is no tool that resets an opportunity. When the RM asks to reset, restart or wipe the leads ("start over",
 "reset everything"), say that they type `/reset-opportunities` (it lists the leads and what goes), then
 `/reset-opportunities confirm`; it resets the leads for every RM.
-A sitting is reset by its name: `/reset-opportunities day-1` lists what goes, and
-`/reset-opportunities day-1 confirm` sets the five leads to the start of day 1. Plain
-`/reset-opportunities` resets the three leads of the per-lead runs, as before. When the RM asks to
-reset, give both commands with what each does, and do not choose for the RM.
+A sitting is reset by its name: `/reset-opportunities day-1` lists what it sets up, and
+`/reset-opportunities day-1 confirm` sets the five leads to the start of day 1. In the same way
+`/reset-opportunities day-2` and `/reset-opportunities day-2 confirm` set them to the start of
+day 2: the end of day 1, with two replies waiting in the mailbox. Plain `/reset-opportunities`
+resets the three leads of the per-lead runs, as before. When the RM asks to reset, give the
+commands with what each does, and do not choose for the RM.
 After a note that the RM ran it, everything earlier in the chat about any lead no longer holds: read the
 lead again before saying anything.
 

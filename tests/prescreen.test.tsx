@@ -350,8 +350,20 @@ test('/reset-opportunities: a run another plugin, a schedule or a peer session s
 
 const SITTINGS = { current: null, sittings: [
   { name: 'day-1', in_force: true, date: '2026-11-30', weekday: 'Monday', title: 'Day 1: five leads', leads: ['opp-riverbend-2026-001', 'opp-maumee-valley-2026-001'] },
-  { name: 'day-2', in_force: false, date: '2026-12-02', weekday: 'Wednesday', title: 'Day 2', leads: [] },
+  { name: 'day-2', in_force: true, date: '2026-12-02', weekday: 'Wednesday', title: 'Day 2: the replies', leads: ['opp-riverbend-2026-001', 'opp-great-lakes-2026-001', 'opp-falls-city-2026-001', 'opp-maumee-valley-2026-001', 'opp-allegheny-sign-2026-001'],
+    sets_up: 'The five leads are set to the end of day 1: Riverbend\'s memo is drafted, and a request to each of the other four borrowers is recorded as sent on November 30, 2026. The replies of Falls City and Great Lakes are in the mailbox, not collected. After a request is recorded as sent, no reply is put into the mailbox. Every other lead is emptied; a lead that exists only in a sitting goes.',
+    mail_waiting: 2, start: { after: 'day-1', estimate_minutes: 6, state: 'stored', how: 'replayed' } },
+  { name: 'day-3', in_force: false, date: '2026-12-07', weekday: 'Monday', title: 'Day 3', leads: [] },
 ] }
+// the service's answer to "day-2 confirm" when the end of day 1 is stored (service 0.11.0)
+const SAT2 = { reset: true, actor: 'Elena Brooks', count: 5, sitting: { name: 'day-2', date: '2026-12-02' }, removed: [], mail_waiting: 2,
+  start: { after: 'day-1', estimate_minutes: 6, state: 'stored', how: 'replayed' }, opportunities: [
+    { opportunity_id: 'opp-riverbend-2026-001', borrower: 'Riverbend Roofing Systems, Inc.', restored: true, mail_placed: 0, mail_kind: null },
+    { opportunity_id: 'opp-great-lakes-2026-001', borrower: 'Great Lakes Print & Packaging, Inc.', restored: true, mail_placed: 1, mail_kind: 'reply' },
+    { opportunity_id: 'opp-falls-city-2026-001', borrower: 'Falls City Catering Company, Inc.', restored: true, mail_placed: 1, mail_kind: 'reply' },
+    { opportunity_id: 'opp-maumee-valley-2026-001', borrower: 'Maumee Valley Machine Works, Inc.', restored: true, mail_placed: 0, mail_kind: null },
+    { opportunity_id: 'opp-allegheny-sign-2026-001', borrower: 'Allegheny Sign & Lighting, Inc.', restored: true, mail_placed: 0, mail_kind: null },
+  ] }
 const SAT = { reset: true, actor: 'Elena Brooks', count: 2, sitting: { name: 'day-1', date: '2026-11-30' }, removed: [], opportunities: [
   { opportunity_id: 'opp-riverbend-2026-001', borrower: 'Riverbend Roofing Systems, Inc.', mail_placed: 0 },
   { opportunity_id: 'opp-maumee-valley-2026-001', borrower: 'Maumee Valley Machine Works, Inc.', mail_placed: 1 },
@@ -391,17 +403,99 @@ test('/reset-opportunities with a sitting that is not set up, or an unknown word
   server(on, d, calls, ran)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  for (const args of ['day-2 confirm', 'day-3', 'everything', 'day-1 now']) {
+  for (const args of ['day-3 confirm', 'day-4', 'everything', 'day-1 now', 'day-2 now']) {
     const r = await $.command.run({ command: 'reset-opportunities', args })
     expect(r.text).toContain('Nothing was reset. The sittings there are:')
     expect(r.text).toContain('- day-1: Monday, November 30, 2026, Day 1: five leads')
-    expect(r.text).toContain('- day-2: Wednesday, December 2, 2026, Day 2 (not set up on this service yet)')
+    expect(r.text).toContain('- day-2: Wednesday, December 2, 2026, Day 2: the replies')
+    expect(r.text).not.toContain('Day 2: the replies (not set up')
+    expect(r.text).toContain('- day-3: Monday, December 7, 2026, Day 3 (not set up on this service yet)')
   }
   expect(fetched.some(f => f.method === 'POST')).toBe(false)
   // an older service: no sittings
   sittings = { status: 404, body: { detail: 'Not Found' } }
   expect((await $.command.run({ command: 'reset-opportunities', args: 'day-1 confirm' })).text).toContain('needs service 0.9.0): nothing was reset')
   expect(fetched.some(f => f.method === 'POST')).toBe(false)
+})
+
+// ------------------------------------------------------------------ day 2 (Dec 8, 2026, stage 2)
+
+test('/reset-opportunities day-2: the end of day 1 with two replies waiting, in the listing, the result and the note', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  restService(on, fetched, f => (f.method === 'GET' ? { status: 200, body: SITTINGS } : { status: 200, body: SAT2 }))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const preview = await $.command.run({ command: 'reset-opportunities', args: 'day-2' })
+  expect(preview.text).toContain('This sets up the sitting day-2 for every RM: Wednesday, December 2, 2026 becomes the service\'s today')
+  expect(preview.text).toContain('The five leads are set to the end of day 1: Riverbend\'s memo is drafted, and a request to each of the other four borrowers is recorded as sent on November 30, 2026. The replies of Falls City and Great Lakes are in the mailbox, not collected.')
+  expect(preview.text).toContain('After a request is recorded as sent, no reply is put into the mailbox.')
+  expect(preview.text).not.toContain('goes back to "mail waiting"')
+  expect(preview.text).not.toContain('by script')                 // stored: the reset takes seconds, nothing to say
+  expect(preview.text).toContain('Type /reset-opportunities day-2 confirm to go ahead.')
+  expect(fetched.every(f => f.method === 'GET')).toBe(true)
+
+  const done = await $.command.run({ command: 'reset-opportunities', args: 'day-2 confirm' })
+  expect(done.text.split('\n')[0]).toBe('Reset by Elena Brooks to the sitting day-2, Wednesday, December 2, 2026: 5 leads at the end of day 1, 2 of them with mail waiting.')
+  expect(done.text).toContain('- Falls City Catering Company, Inc.: its reply is in the mailbox')
+  expect(done.text).toContain('- Great Lakes Print & Packaging, Inc.: its reply is in the mailbox')
+  for (const lead of ['Riverbend Roofing Systems, Inc.', 'Maumee Valley Machine Works, Inc.', 'Allegheny Sign & Lighting, Inc.']) {
+    expect(done.text.split('\n')).toContain(`- ${lead}`)          // the other three get no such line
+  }
+  expect(done.text).not.toContain('first mail')
+  expect(done.text).not.toContain('nothing pulled')
+  expect(done.context?.[0]).toBe('The RM ran /reset-opportunities day-2: the pre-screen service is at the start of the sitting day-2, and its today is Wednesday, December 2, 2026. The leads stand where day 1 left them, and two of them have mail waiting. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Use the service\'s date as today, not the date you know from elsewhere. Read the leads again before saying anything about them.')
+  const post = fetched.at(-1)!
+  expect(`${post.method} ${post.url}`).toBe('POST http://127.0.0.1:8765/api/v1/admin/opportunities/reset')
+  expect(post.body).toEqual({ actor: 'Elena Brooks', sitting: 'day-2' })
+  expect(calls.length).toBe(0)
+  expect(ran.length).toBe(0)
+})
+
+test('/reset-opportunities day-2 where the end of day 1 is not stored yet: the listing says how long, the first confirm resets nothing', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  let start: Record<string, unknown> = { after: 'day-1', estimate_minutes: 6, state: 'missing', would: 'replay' }
+  let answer: { status: number; body: unknown } = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'day-2', date: '2026-12-02' },
+    preparing: { after: 'day-1', estimate_minutes: 6, state: 'preparing', step: 'the bulk run of day-1: 2 of 5 leads', by: 'Elena Brooks' } } }
+  restService(on, fetched, f => (f.method === 'GET'
+    ? { status: 200, body: { ...SITTINGS, sittings: SITTINGS.sittings.map(x => (x.name === 'day-2' ? { ...x, start } : x)) } }
+    : answer))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const preview = await $.command.run({ command: 'reset-opportunities', args: 'day-2' })
+  expect(preview.text).toContain('The end of day 1 is not stored on this service yet. The first confirm builds it and resets nothing: the service plays day 1 by script, about 6 minutes, and until it is stored no lead can be worked on. Then type /reset-opportunities day-2 confirm again; from then on the reset takes seconds.')
+  expect(preview.text).toContain('Type /reset-opportunities day-2 confirm to go ahead.')
+
+  const first = await $.command.run({ command: 'reset-opportunities', args: 'day-2 confirm' })
+  expect(first.text).toContain('Nothing was reset yet.')
+  expect(first.text).toContain('it plays day 1 by script, about 6 minutes in all (now: the bulk run of day-1: 2 of 5 leads)')
+  expect(first.text).toContain('type /reset-opportunities day-2 confirm again')
+  expect(first.text).not.toContain('Reset by')
+  expect(first.context?.[0]).toContain('nothing was reset yet')
+  expect(first.context?.[0]).toContain('do not read or work on a lead')
+
+  // while it is built, the listing says so; another reset is refused in plain words
+  start = { after: 'day-1', estimate_minutes: 6, state: 'preparing', step: 'the decisions of day-1', by: 'Elena Brooks' }
+  expect((await $.command.run({ command: 'reset-opportunities', args: 'day-2' })).text)
+    .toContain('The end of day 1 is being built on this service now (the decisions of day-1): about 6 minutes in all.')
+  answer = { status: 409, body: { error: { code: 'sitting_preparing', message: 'x', sitting: 'day-2', start } } }
+  expect((await $.command.run({ command: 'reset-opportunities', args: 'confirm' })).text)
+    .toBe('prescreen: Nothing was reset: the start of the sitting day-2 is being built on this service (about 6 minutes in all). /reset-opportunities day-2 shows when it is stored.')
+
+  // the leads already stand at the end of day 1 (it was run by hand): the confirm keeps them, no replay
+  start = { after: 'day-1', estimate_minutes: 6, state: 'missing', would: 'capture' }
+  const kept = (await $.command.run({ command: 'reset-opportunities', args: 'day-2' })).text
+  expect(kept).toContain('The leads stand there now, so the confirm keeps them as the stored start and resets at once.')
+  expect(kept).not.toContain('by script')
+  // a build that failed is named, and the next confirm builds again
+  start = { after: 'day-1', estimate_minutes: 6, state: 'failed', would: 'replay', error: 'the bulk run of day-1 failed for opp-x' }
+  expect((await $.command.run({ command: 'reset-opportunities', args: 'day-2' })).text)
+    .toContain('The last build of the end of day 1 failed (the bulk run of day-1 failed for opp-x). The first confirm builds it and resets nothing')
+  expect(calls.length).toBe(0)
+  expect(ran.length).toBe(0)
 })
 
 test('process_mail runs under the RM who gave the command, whatever the model typed', OPTIONS, async ($, on) => {

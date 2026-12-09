@@ -66,6 +66,33 @@ The bulk run decides, sends and drafts nothing: it pulls, has IDP read, runs the
 numbers. A figure that rests on something still waiting for the RM is marked "preliminary" by the server. Plain
 `/reset-opportunities confirm` keeps doing what it did: the three leads, the real date; the two sitting leads go.
 
+### Day 2 of the three-day story: the replies (0.11.0)
+
+Stage 2 (change request of Dec 8, 2026). `/reset-opportunities day-2` lists what the sitting sets up and
+`/reset-opportunities day-2 confirm` sets it: the five leads at the end of a correct day 1 (Riverbend's memo
+drafted on November 30, 2026; one request to each of the other four borrowers recorded as sent that day),
+Wednesday, December 2, 2026 as the service's today, and the replies of Falls City and Great Lakes in the
+mailbox, not collected, dated December 1, 2026. A request recorded as sent places no reply.
+
+The end of day 1 is stored on the service and the reset puts it back in seconds. Where it is not stored yet
+(a fresh deployment, or the seeds, the mail or the policy changed), the listing says so and how long building it
+takes: the first confirm makes the service play day 1 by script (about six minutes with IDP; the RM's name is
+on its decisions) and resets nothing, and until it is stored no lead can be worked on; the RM then types the
+confirm again. Where day 1 was just run to its end by hand, the first confirm keeps the leads as they stand.
+
+| Step | The RM types | Claude answers with |
+|---|---|---|
+| start | "Show my leads." | The brief: two leads wait on the borrower, one memo is drafted, two leads have mail waiting; nothing follows it |
+| 1 | "Process the unread mail from my leads." | One line that the mail of 2 leads is being processed, then the server's progress lines, to "2 of 2 leads processed: …". The other three leads are not pulled, read or checked again |
+| 2 | | The brief as returned: Falls City and Great Lakes read "Reply received December 1, 2026. Ready for the numbers". Then the first entry of the queue: Falls City's numbers block (as of December 2, 2026; DSCR 2.57x, global 2.25x) and the structure, with one question |
+| 3 | "Approve the structure." / "Draft it." | The approval in one line and one question; then the memo, dated "Pre-screen of December 2, 2026", the request "on November 30, 2026", the four closing items, and nothing after them |
+| 4 | "Next." | The queue is read again: Great Lakes's numbers block (DSCR 1.32x, global 1.25x) and the structure; then "Approve the structure.", "Draft it." as above. Its memo says the second owner's PFS "arrived on December 1, 2026" |
+| end | "Show my leads." | The brief: two leads wait on the borrower, three memos are drafted |
+
+"Next" holds while the model works from the queue: it reads the queue again and takes its first entry. Said
+while a question is open it passes that entry over for this chat and records nothing. The dates in the two
+memos are the service's sentences (`memo_parts`), pasted as returned.
+
 - One question at a time: 3a, then 3b, then the approval. One instruction may settle the items it names:
   "All six match" confirms six figures.
 - **Seeing the page.** A figure is confirmed only after the RM saw its page. Claude gives `review_link`
@@ -131,6 +158,8 @@ owners with their shares and, while nothing has been pulled, asks one question: 
 pull the chat names the open checklist items and, when nothing waits for the RM, offers the request the server
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
+
+0.11.0 (Dec 9, 2026; change request of Dec 8, 2026, stage 2, day 2; **needs the service at 0.11.0**, deployed first). (1) `/reset-opportunities day-2 [confirm]`: the sitting that starts where day 1 ends, with two replies waiting. The listing gives the service's own words for what it sets up (`sets_up`) in place of "mail waiting, nothing pulled"; the result reads "5 leads at the end of day 1, 2 of them with mail waiting", names "its reply is in the mailbox" for the two leads only, and the note to the model says the leads stand where day 1 left them. Where the service has not stored the end of day 1 yet, the listing says how long building it takes, the first confirm starts the build and says that nothing was reset yet (the service answers 202), and a reset or a run in the meantime is refused in plain words (`sitting_preparing`). The command's description and hint name `day-2`; day 1 and the plain reset read as before. (2) The pipeline skill, step 3: "Next" reads the queue again and takes its first entry, after a memo or while a question is open (then it passes the entry over and records nothing). (3) The pre-screen skill, "Resetting the leads", names `day-2` beside `day-1`. The brief's new words ("Reply received December 1, 2026. Ready for the numbers") and the dates in the memos are the service's text and need no skill text. Against a service before 0.11.0 the command says that `day-2` is not set up there.
 
 0.10.0 (Dec 9, 2026, skill text only; change request of Dec 8, 2026, after the first run of day 1; **needs the service at 0.10.0**). (1) The pipeline skill writes the server's progress line each time it differs from the last one written, not only when a lead came through, and calls `batch_status` with the `done` count and the `line_no` it saw last; while the run is going it writes nothing else, and no line of its own about the wait. (2) One sentence in the pipeline skill (rule 5), the pre-screen skill (hard rule 9) and the memo skill ("Render and hand over"): between tool calls the model writes nothing about which skill or tool it loads or calls, or about what it is reading, fetching or recording. What a step or a rule tells it to say stays. A sentence lowers the chance of such a line and does not close it. (3) The memo skill reads the fields with `get_operation` and `fields: "compact"` (reference, value, evidence, the received file, the pages or cells; under 60,000 characters on every demo lead) in place of `include_fields: true` (208,000 to 314,000 characters, which the client refused and the model then read with a script through the shell). Against a service before 0.10.0 the two skills fall back to `done` alone and to `include_fields: true`.
 
