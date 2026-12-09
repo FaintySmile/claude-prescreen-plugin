@@ -56,6 +56,9 @@ numbers are the exception: step 4 always shows the server's numbers block.
    missing input and an IDP hold are part of those lists: name them. Add no observation of your own
    about identifiers, dates, codes, names, notes on a form or figures you compared yourself. Nothing
    is first said in the memo.
+   Between tool calls write nothing about your own mechanics: not which skill or tool you are loading
+   or calling, and not what you are reading, fetching or recording at that moment. What a step or a rule
+   tells you to say is not meant by this and stays.
 10. **A request to the borrower is the server's text and the RM's decision.** Show it as returned:
     recipient, subject and body, unchanged. Send it only after the RM said so in this chat, about
     that text ("Send it"). One answer may approve several requests ("Send them all") when the text of

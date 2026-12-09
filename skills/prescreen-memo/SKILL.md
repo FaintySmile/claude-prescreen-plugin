@@ -7,9 +7,20 @@ description: Write the pre-screen memo for credit from the prescreen tool payloa
 
 Prerequisites: dossier complete, a check run with `review.state` clear, `quick_spread`, the policy fit,
 and the structure the RM approved (a `structure` decision, step 5). Fetch what you lack:
-`opportunity_status`, `get_operation` with `include_fields: true` and the `operation_id` from
-`latest_check_run` (revenue, 1120-S header, interim revenue and net income live in `check_run.fields`;
-the RM's confirmations in `check_run.review.confirmed`), `quick_spread`, `credit_policy`.
+`opportunity_status`, `get_operation` with the `operation_id` from `latest_check_run` (the checks; the
+RM's confirmations in `check_run.review.confirmed`), the same call once more with `fields: "compact"`
+(every extracted field in a short form: revenue, the 1120-S header, interim revenue and net income,
+the debt schedule, each with its value and its source), `quick_spread`, `credit_policy`. Do not pass
+`include_fields: true`: that result is too large for one tool result.
+
+The short form is read as it is returned; it needs no shell command and no script. `fields` holds
+each field under its reference (`form_1120s.gross_profit`) with its `value`, its `evidence` (the text
+it was read from; a form's line number stands at its start: "3 Gross profit ... 1,611,700" is line 3)
+and its `pages` in the received file, or its `cells` in the workbook. `documents` names the received
+file of each item (the part of the reference before the dot); a field read from another file names
+it in `file`. `empty` lists the fields that were read with no value. If the result of that call has
+no `fields` of its own, or `get_operation` does not take `fields` (a service before 0.10.0), pass
+`include_fields: true` instead and read `check_run.fields`.
 
 ## Guardrail
 
@@ -93,9 +104,10 @@ These items are always written the same way, so the RM never meets them for the 
   $3,002 a month (business debt schedule)." A loan with no balance and no payment is named with its
   status (`loan_N_status`) instead of the two amounts.
 - **Lien position (section 5).** What an existing lender holds is quoted from the debt schedule field
-  `debt_schedule.loan_N_collateral` in `check_run.fields`, cited "business debt schedule, collateral
-  column". If that field is empty for a listed loan, write: "The debt schedule does not state the
-  collateral of the <lender> loan; the existing lender's position is to be confirmed by a UCC search."
+  `debt_schedule.loan_N_collateral` in the short form of the fields, cited "business debt schedule,
+  collateral column". If that field is empty for a listed loan (it is under `empty`), write: "The debt
+  schedule does not state the collateral of the <lender> loan; the existing lender's position is to be
+  confirmed by a UCC search."
   Never infer a lien from the lender's name or the loan type.
 - **The RM's decisions (section 4, one paragraph after the cross-checks).** The paragraph stays fixed
   text, from the decisions and the requests recorded on the opportunity. In this order:
@@ -183,6 +195,10 @@ observation appears.
    to 7 or 8 only if the RM asked for it earlier in this chat.
 
 ## Render and hand over
+
+Between tool calls write nothing about your own mechanics: not which skill or tool you are loading
+or calling, and not what you are reading, fetching or recording at that moment. What a step or a rule
+tells you to say is not meant by this and stays.
 
 1. `draft_memo` with `opportunity_id`, the markdown and `actor` = "${user_config.rm_name}".
 2. Resolve `unsourced_figures` as above and redraft if needed.

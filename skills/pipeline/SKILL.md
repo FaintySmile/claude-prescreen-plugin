@@ -19,12 +19,14 @@ at once. One lead at a time is the **pre-screen** skill, and its hard rules hold
 
 "Process the unread mail from my leads" (or "process what came in") → `process_mail` with `actor` =
 "${user_config.rm_name}". Say in one line that the mail of N leads is being processed (N is the
-count the result returns). If the result says a run is already going, follow that run. If it says
-no lead had new mail, go to step 2 with the brief it returns.
+count the result returns), then write the `progress_line` the result carries as a line of its own.
+If the result says a run is already going, follow that run. If it says no lead had new mail, go to
+step 2 with the brief it returns.
 
-Then call `batch_status` with the id and the `done` count you saw last, until `finished` is true.
-Each time `done` has changed, write the server's `progress_line` as one line of its own. While the
-run is going write nothing else: no figure, no remark on a lead, no guess at the result.
+Then call `batch_status` with the id, and the `done` count and the `line_no` you saw last, until
+`finished` is true. Each time the server's `progress_line` differs from the last one you wrote, write
+it as one line of its own. While the run is going write nothing else: no figure, no remark on a
+lead, no guess at the result, and no line of your own about the wait.
 
 A lead that failed is in the brief with the server's reason. Do not run it again on your own.
 If the id is lost or refused, `batch_status` without an id answers for the latest run.
@@ -91,6 +93,9 @@ to do next. After a memo, and after a brief the RM asked for with "show my leads
 4. **The server's date is today.** The date in the brief's heading is the date of this working
    day. Use it wherever you name today, whatever date you know from elsewhere, and never pass
    another date as `as_of`.
+5. Between tool calls write nothing about your own mechanics: not which skill or tool you are loading
+   or calling, and not what you are reading, fetching or recording at that moment. What a step or a rule
+   tells you to say is not meant by this and stays.
 
 ## Errors
 
@@ -102,3 +107,4 @@ to do next. After a memo, and after a brief the RM asked for with "show my leads
 | `operation_running` | a pull or a decision on a lead the run is processing: wait until `batch_status` shows the lead through |
 | `gmail_*` / `mailbox_unreadable` | the mailbox could not be read, so no run was started: tell the RM; the operator fixes it |
 | `process_mail`, `batch_status` or `pipeline_brief` is not a tool | the service is older than the plugin (it needs 0.9.0): tell the RM to contact the operator |
+| `batch_status` does not take `line_no`, or returns none | the service is before 0.10.0: pass the `done` count only and write the line each time `done` has changed |

@@ -412,7 +412,7 @@ test('process_mail runs under the RM who gave the command, whatever the model ty
   expect(r.deny).toBeUndefined()
   expect(ran.at(-1)?.actor).toBe('Elena Brooks')
   // the status and the brief only read: they pass untouched, with no read of their own
-  await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__batch_status', batch_id: 'batch_1', done: 2 })
+  await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__batch_status', batch_id: 'batch_1', done: 2, line_no: 7 })
   await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__pipeline_brief' })
   expect(ran.length).toBe(3)
   expect(calls.length).toBe(0)

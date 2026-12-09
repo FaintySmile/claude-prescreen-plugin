@@ -16,15 +16,15 @@ in the chat (in this stage nothing leaves the service); nothing is sent to credi
 | `hooks/prescreen.tsx` | The guard on the model's calls: a decision only on a target the server is asking about, a confirmed figure equal to the one on record, the RM's name as the actor, no `force_new`; a request to the borrower recorded as sent only if it is the one the server offers now, its text unchanged, to the borrower on record. Also the `/reset-opportunities` command (0.7.0). Code, not a prompt; it draws nothing |
 | `skills/pre-screen` | The six steps in the chat and step R (the request to the borrower), one question at a time (the document questions, then the figures with the review link, then the structure), and the rules (no figure without a source, decisions only on the RM's word, nothing recorded twice, nothing said beyond what the step calls for, a request only as the server words it) |
 | `skills/policy-fit` | Steps 4 and 5 as the server computes them: the numbers block pasted as returned (cash flow with sources, global cash flow, the policy table, the verdict, the method notes), then the structure line quoted as returned |
-| `skills/pipeline` | All leads at once (0.9.0): "Process the unread mail from my leads" starts the server's bulk run (`process_mail`), the server's progress lines while it runs, its brief pasted as returned, then the queue of open decisions, one at a time, each handed to its step of the pre-screen skill; "Show my leads" reads the brief again (`pipeline_brief`). "Send them all" sends only texts that are on screen |
-| `skills/prescreen-memo` | The nine-section memo: fixed wording (including the RM's decisions and the ask), the closed lists of sections 7 and 8, the only two reasons to stop before drafting, `draft_memo` to Word and PDF, a four-item close |
+| `skills/pipeline` | All leads at once (0.9.0): "Process the unread mail from my leads" starts the server's bulk run (`process_mail`), the server's progress line each time it has changed (0.10.0: also between two finished leads), its brief pasted as returned, then the queue of open decisions, one at a time, each handed to its step of the pre-screen skill; "Show my leads" reads the brief again (`pipeline_brief`). "Send them all" sends only texts that are on screen |
+| `skills/prescreen-memo` | The nine-section memo, written from the short form of the fields (`get_operation` with `fields: "compact"`, 0.10.0; no shell command): fixed wording (including the RM's decisions and the ask), the closed lists of sections 7 and 8, the only two reasons to stop before drafting, `draft_memo` to Word and PDF, a four-item close |
 | `tests/prescreen.test.tsx` | The guard's and `/reset-opportunities`' tests against a stand-in server (`claude plugin test`) |
 
 Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunity`, `opportunity_status`,
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
 `run_checks`, `quick_spread`, `policy_fit`, `memo_parts`, `review_link`, `credit_policy`, `draft_memo`,
 `borrower_request` and `send_borrower_request` (since 0.6.0), `process_mail`, `batch_status` and
-`pipeline_brief` (since 0.9.0, service 0.9.0),
+`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0),
 `workbench_view` (with `compact: true`: the steps, the stage and what waits), and for the review page and
 in-chat views `evidence_image` and `document_image`. Their shapes: `../microservice/docs/PLUGIN_CONTRACT.md`.
 
@@ -54,12 +54,12 @@ mail waiting, and Monday, November 30, 2026 as the service's today; a request re
 
 | Step | The RM types | Claude answers with |
 |---|---|---|
-| 1 | "Process the unread mail from my leads." | One line that the mail of 5 leads is being processed, then the server's progress lines ("3 of 5 leads processed: …") |
+| 1 | "Process the unread mail from my leads." | One line that the mail of 5 leads is being processed, then the server's progress line each time it has changed: what is being done on the leads that are not through ("0 of 5 leads processed. Being read by IDP: 5 (31 documents)."), from the first full minute how long the run has been going ("… Running for 2 min.", a new line about once a minute while IDP reads) and each lead as it comes through ("3 of 5 leads processed: …") |
 | 2 | | The server's brief as returned (one row per lead: documents, DSCR and global DSCR, next step), then the first entry of the queue: Allegheny Sign's request |
 | 3 | "Send it." (four times, or "Send them all.") | One line per request (sent, to whom, November 30, 2026), then the next request; after the fourth, Riverbend's document questions |
 | 4 | "Accept the PFS, leave out the K-1." / "All six match." | Riverbend's review, as in step 3 above; no pull: the run has done it |
 | 5, 6 | | The numbers block (as of November 30, 2026) and the structure, without "Run the numbers"; the RM: "Approve the structure." |
-| 7 | "Draft it." | The memo, dated "Pre-screen of November 30, 2026" from `memo_parts` |
+| 7 | "Draft it." | The memo, dated "Pre-screen of November 30, 2026" from `memo_parts`; its figures read from the short form of the fields, without a shell command |
 | end | "Show my leads." | The brief: four requests sent, waiting on the borrower; one memo drafted |
 
 The bulk run decides, sends and drafts nothing: it pulls, has IDP read, runs the checks and computes the
@@ -83,7 +83,7 @@ numbers. A figure that rests on something still waiting for the RM is marked "pr
 | Steps, stage, what needs the RM | the service (`workbench_view`) | Which step the deal is on, which document questions are open, which figures need the RM's eyes (on a hand-written PFS the six of a fixed list; elsewhere hand-written or under 0.95 confidence, in use) and what IDP held back: computed by the server |
 | Decision guard | this plugin | A `record_decision` from the model is refused unless its target and option are ones the server offers now and a confirmed figure equals the one on record; the actor is always "Your name (RM)"; `force_new` is refused |
 | Server-side gates | the service | The structure can be approved only once the review is clear and the numbers were presented; an IDP rule is acknowledged only with a reason |
-| The brief, its queue, the progress lines | the service (`batch_status`, `pipeline_brief`) | One state per lead from a fixed list of twelve, the row order, the counts, the words: the same on every run |
+| The brief, its queue, the progress lines | the service (`batch_status`, `pipeline_brief`) | One state per lead from a fixed list of twelve, the row order, the counts, the words: the same on every run. The progress line counts the leads at each step of the work (waiting for the pull, mail being pulled, documents being sorted, being sent to IDP, being read by IDP with the number of documents, checks and numbers running), from what the service holds at that moment |
 | `policy_fit`, `memo_parts` | the service | The rule tests, the rate walk, the structure line with the lien position, the numbers block of step 4 (`markdown.step_4_numbers`) and memo sections 3, 6, 7 and 8 are computed, not composed |
 | Review page | the service, opened by `review_link` | Each figure outlined on its page, with the buttons, in a browser, no account |
 
@@ -131,6 +131,8 @@ owners with their shares and, while nothing has been pulled, asks one question: 
 pull the chat names the open checklist items and, when nothing waits for the RM, offers the request the server
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
+
+0.10.0 (Dec 9, 2026, skill text only; change request of Dec 8, 2026, after the first run of day 1; **needs the service at 0.10.0**). (1) The pipeline skill writes the server's progress line each time it differs from the last one written, not only when a lead came through, and calls `batch_status` with the `done` count and the `line_no` it saw last; while the run is going it writes nothing else, and no line of its own about the wait. (2) One sentence in the pipeline skill (rule 5), the pre-screen skill (hard rule 9) and the memo skill ("Render and hand over"): between tool calls the model writes nothing about which skill or tool it loads or calls, or about what it is reading, fetching or recording. What a step or a rule tells it to say stays. A sentence lowers the chance of such a line and does not close it. (3) The memo skill reads the fields with `get_operation` and `fields: "compact"` (reference, value, evidence, the received file, the pages or cells; under 60,000 characters on every demo lead) in place of `include_fields: true` (208,000 to 314,000 characters, which the client refused and the model then read with a script through the shell). Against a service before 0.10.0 the two skills fall back to `done` alone and to `include_fields: true`.
 
 ## 1. Install in Claude Code
 
