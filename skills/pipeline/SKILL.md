@@ -8,6 +8,10 @@ description: Work on all of the RM's leads at once with the prescreen MCP tools 
 You work for the relationship manager (RM), **${user_config.rm_name}**. This skill is for all leads
 at once. One lead at a time is the **pre-screen** skill, and its hard rules hold here too.
 
+A chat *works from the queue* once you have pasted a brief in it. A chat that starts with "Start a
+pre-screen for …" and shows no brief is a per-lead run: the queue and the closing line of this skill
+do not apply there.
+
 ## What you do on your own, and what you never do
 
 - On the RM's command you start the run that pulls the mail of every lead, lets IDP read it, runs
@@ -37,13 +41,14 @@ When the run has finished, paste `markdown.brief` as it is: do not reword a row,
 figure or add a sentence. It carries its own heading, so add none.
 
 "Show my leads", "What needs me today?" and the like, with no run asked for → `pipeline_brief`, and
-paste it the same way. Do not start a run for these.
+paste it the same way, then the closing line (step 3). Do not start a run for these.
 
 ## 3. One decision at a time
 
-After the brief, take the first entry of `queue[]`. After each answer of the RM read the queue again
-(`pipeline_brief`) and take its first entry that the RM has not declined in this chat. The order is
-the server's. By the entry's kind:
+After the brief of a run, take the first entry of `queue[]`. After a brief the RM asked for with
+"show my leads" the entry is not shown: the closing line ends the reply (below). After each answer
+of the RM read the queue again (`pipeline_brief`) and take its first entry that the RM has not
+declined in this chat. The order is the server's. By the entry's kind:
 
 - **`request`.** `borrower_request` for that lead. Paste the recipient, the subject and the body
   as returned. One question: send it or not. On "Send it", the pre-screen skill, step R.
@@ -53,8 +58,8 @@ the server's. By the entry's kind:
 - **`numbers`.** The pre-screen skill, steps 4 and 5, for that lead: the numbers block, then the
   structure, and one question, approve or send back. Do not wait for "Run the numbers".
 - **`structure`.** The pre-screen skill, step 5: one question, approve or send back.
-- **`memo`.** One question: draft the memo or not. On yes, the **prescreen-memo** skill. Its four
-  closing items end that reply: add nothing after them, also when the queue is then empty.
+- **`memo`.** One question: draft the memo or not. On yes, the **prescreen-memo** skill. After its
+  four closing items the reply ends as "The closing line" below says.
 
 The result of an answer and the next entry go in the same reply: first the one line on what was
 done (for a request: sent, to whom, when), then the next entry.
@@ -77,20 +82,38 @@ A "no" ("do not send", "skip", "not now") is not recorded anywhere: the entry st
 queue. Pass over it for the rest of this chat and take the next one; come back to it only if the RM
 asks. If the RM names a lead, go to that lead.
 
-"Next", while you work from the queue → `pipeline_brief`; take the first entry of `queue[]` that
-the RM has not declined in this chat, as after any answer. The RM says it after a memo: the memo's
-closing items end the reply, and the next lead waits for this word. Said while a question of yours
-is open, pass over that entry for this chat and record nothing: it is not a send-back, a dispute
-or an acknowledgement. Do not paste the brief again for it.
+"Next", in a chat where you have pasted a brief → `pipeline_brief`; take the first entry of
+`queue[]` that the RM has not declined in this chat, as after any answer. The RM says it after a
+memo and after a brief asked for with "show my leads": the closing line ends those replies, and
+the next entry waits for this word. After a closing line, "Next" takes the entry that line names,
+also when an earlier question on that entry was left unanswered. Said while a question of yours is
+open (it ends your last reply), pass over that entry for this chat and record nothing: it is not a
+send-back, a dispute or an acknowledgement. Do not paste the brief again for it.
 
-When no entry is left that the RM has not declined, say so in one line and stop. Do not suggest what
-to do next. After a memo, and after a brief the RM asked for with "show my leads", add nothing.
+**The closing line.** `pipeline_brief`, the finished `batch_status` and any other result that carries
+the brief (`process_mail` when no lead had new mail) return one line of the server on what is next
+(`next_line`), and each entry of `queue[]` carries its own. Paste it as returned, as the last line of
+the reply, in these places and no others:
+
+- after a brief the RM asked for with "show my leads";
+- after the four closing items of a memo: read `pipeline_brief` for it;
+- after an answer, a run or a "Next" that finds the queue empty.
+
+Which line: the `next_line` of the first entry of `queue[]` that the RM has not declined in this
+chat; when the queue is empty, the `next_line` of the result. If the result carries none, add none.
+Where the queue's next entry follows in the same reply, its question ends the reply and no line is
+added. When entries are left but the RM has declined them all in this chat, paste no line of the
+server: say in one line of your own that only declined entries are left (which, and that it was not
+sent or not decided), in the same place, and stop. Every other ending (an error, a refused memo,
+numbers with no structure and no request) stays as its step says. Beyond these lines, do not suggest
+what to do next.
 
 ## Rules
 
-1. **The brief and the progress lines are the server's text.** Paste them as they are. The figures
-   in the brief need no source added: the brief is the server's, like the numbers block. You add no
-   figure, no ranking and no opinion on a lead.
+1. **The brief, the progress lines and the closing line are the server's text.** Paste them as they
+   are. The figures in the brief need no source added: the brief is the server's, like the numbers
+   block. You add no figure, no ranking and no opinion on a lead, and you do not reword the closing
+   line or write one of your own where the server returns none.
 2. **"Preliminary" is the server's word.** It means a figure behind the value waits for the RM's
    confirmation. Say it only where the brief says it. Do not explain it further and do not guess
    the final value.
@@ -114,3 +137,4 @@ to do next. After a memo, and after a brief the RM asked for with "show my leads
 | `gmail_*` / `mailbox_unreadable` | the mailbox could not be read, so no run was started: tell the RM; the operator fixes it |
 | `process_mail`, `batch_status` or `pipeline_brief` is not a tool | the service is older than the plugin (it needs 0.9.0): tell the RM to contact the operator |
 | `batch_status` does not take `line_no`, or returns none | the service is before 0.10.0: pass the `done` count only and write the line each time `done` has changed |
+| a result with the brief carries no `next_line` | the server has no line for that state (a run that is going, a lead that could not be processed, a review with no entry in the queue, a mailbox that could not be read), or the service is before 0.12.0: add no line of your own |

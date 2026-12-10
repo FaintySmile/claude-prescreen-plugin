@@ -190,7 +190,9 @@ observation appears.
    yourself. Besides a missing input (item 1) there is one reason to stop: a sentence the memo must
    contain cannot be written truthfully, because the figure it quotes is absent from the payloads or
    two payloads give different values for that same figure. Then say which sentence and quote the two
-   sources. Nothing else stops the draft.
+   sources. Nothing else stops the draft. `idp_rule.agrees: false` on a check and a rule listed in
+   `review.idp_covered[]` are no reason to stop and are not mentioned in the chat, before the draft
+   or with it (the pre-screen skill, step 3).
 3. **Then draft.** Sections 3, 6, 7 and 8 are the server's blocks, pasted as they are. A row is added
    to 7 or 8 only if the RM asked for it earlier in this chat.
 
@@ -215,4 +217,7 @@ tells you to say is not meant by this and stays.
 4. **Say nothing new after the draft.** Do not add "points you have not seen", observations, caveats
    or a walk through what the memo contains. One exception: if you stated something wrongly earlier in
    this chat, add a single line that starts with "Correction:" and gives the right statement with its
-   source. Nothing else follows the four items.
+   source. Nothing else follows the four items, with one exception: in a chat where the pipeline
+   skill has pasted a brief, the reply ends as that skill's step 3 says under "The closing line" (the
+   server's line, or your one line when only declined entries are left), after a "Correction:" line
+   if there is one.

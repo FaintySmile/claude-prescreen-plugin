@@ -22,7 +22,8 @@ numbers are the exception: step 4 always shows the server's numbers block.
    the document and page/line or sheet cell from `inputs[].source`, "quick spread", "policy n.n" or
    "opportunity record". If a figure is missing, say it is missing.
    The numbers block of step 4 is the server's text: paste it as it is, with the sources it carries.
-   So is the brief of the pipeline skill: paste it as it is; its figures need no source added.
+   So is the brief of the pipeline skill: paste it as it is; its figures need no source added. So is
+   that skill's closing line.
 2. **`decision_target` is copied, never built.** Take it from `exceptions[]`,
    `review.pending_confirmations[]` or `review.idp_blocks[]` exactly as returned.
 3. **Decisions are the RM's.** Call `record_decision` only after the RM said so in this chat, with
@@ -50,8 +51,8 @@ numbers are the exception: step 4 always shows the server's numbers block.
    step 1; who sent what, the counts, what waits, the open items and the offer at step 2;
    the document questions and the figures at step 3; the numbers block at step 4; the structure line
    at step 5. What the deal waits for, and the request as returned, at step R.
-   For all leads at once (the pipeline skill): the progress lines and the brief, as the server
-   returns them. A failed check, a check
+   For all leads at once (the pipeline skill): the progress lines, the brief and the closing line,
+   as the server returns them. A failed check, a check
    that cannot be verified, a
    missing input and an IDP hold are part of those lists: name them. Add no observation of your own
    about identifiers, dates, codes, names, notes on a form or figures you compared yourself. Nothing
@@ -121,8 +122,12 @@ period, two candidates). For each, in one line: the document, its reason as the 
 (`handwritten_document`, `attribution_mismatch` with the name and EIN it shows, and the like) and the
 suggested answer: accept a hand-written document as usable; leave out a page that names another party.
 You may record the suggestion with `suggest_decision` (`target` = the exception's `decision_target`,
-`decision`, `why` = the reason code and its evidence in a line). Then one question: whether to decide
-them so (e.g. "Accept the PFS and leave out the K-1?"). Record what the RM says (rule 3). A hand-written
+`decision`, `why` = the reason code and its evidence in a line). Then give the RM the `review_link`
+(`actor` = "${user_config.rm_name}") in one line of its own, saying only that the documents can be
+seen there (e.g. "The documents are on the review page: <link> (valid for an hour)."): the page shows
+each questioned document, page by page, under its question, and the RM looks before deciding. Then
+one question: whether to decide them so (e.g. "Accept the PFS and leave out the K-1?"). Record what
+the RM says (rule 3); if the RM pressed the buttons on the page instead, rule 4. A hand-written
 document was read by IDP already: accepting it changes nothing in the read and needs no new run.
 
 **3b. Figures** (`review.pending_confirmations[]`; `attention[]` in `workbench_view` with `compact:
@@ -135,6 +140,10 @@ When the RM answers about the figures, read `workbench_view` (`compact: true`) f
 answer says. Record only the figures still in `check_run.review.pending_confirmations[]`. If none
 is pending, record nothing and say only that the figures are confirmed. A date goes in `value` as
 text in quotes ("2026-10-30"). Do not tell the RM about a refused call or about the plugin.
+The review page of 3a also carries the Confirm buttons of the figures, and the RM may have pressed
+them while looking at the documents. So when you come to 3b after 3a, read `workbench_view`
+(`compact: true`) first and name only the figures still pending. If no figure is pending when you
+come to 3b, ask nothing: say only that the figures are confirmed and go on.
 
 **What IDP held back** (`review.idp_blocks[]`: a blocking rule that failed or errored, a routing
 issue). Name it with its two sides and their sources. It clears when the values change (corrected in
@@ -144,7 +153,14 @@ risk in the memo.
 - RM corrected a value in IDP → `run_checks` with `mode: "refresh"`, then say what changed.
 - The read set changed (a document accepted or left out that IDP did not read; `read_is_current: false`)
   → `run_checks` reads the current set; say it creates a new IDP Application.
-- `idp_rule.agrees: false` on a check → mention that IDP's own rule disagrees.
+- `idp_rule.agrees: false` on a check is never mentioned by itself. What the RM hears about a check
+  is its own status (a failed check, a check that cannot be verified: rule 9). A rule that holds the
+  review is in `review.idp_blocks[]`: name it as above. A rule in `review.idp_covered[]` is covered by
+  the server's own checks, one per owner, or names only a document that has not arrived (the open
+  item): say nothing about it in the chat, at this step, with the numbers or in the reply that hands
+  over the memo. A rule in neither list holds nothing and asks the RM nothing either: one the RM
+  acknowledged (`review.idp_acknowledged[]`) was settled when it was held, and one that does not block
+  approval in IDP is no hold. Say nothing about those.
 
 The dossier is complete (`dossier_complete`) when no document question, figure or IDP hold is open.
 Then say so in a line; the next step is the numbers. When you work from the queue of the pipeline
@@ -210,7 +226,8 @@ Nothing else: not how the service delivers mail, not what the borrower might ans
 type next, and nothing about another lead.
 One exception: when you work from the queue of the pipeline skill, the queue's next entry follows
 in the same reply, after the line that the request is sent. After "Send them all" that is the
-queue's other requests, shown together (the pipeline skill, step 3).
+queue's other requests, shown together (the pipeline skill, step 3). When the queue is then empty,
+the pipeline skill's closing line follows instead.
 When the RM asks to pull again, go to step 2: the server collects only what is new, and a later
 document of the same type replaces the earlier one. Say what arrived and what it replaced, from the
 result. After the pull, run the numbers again only when the RM asks (step 4).
