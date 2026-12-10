@@ -16,7 +16,7 @@ in the chat (in this stage nothing leaves the service); nothing is sent to credi
 | `hooks/prescreen.tsx` | The guard on the model's calls: a decision only on a target the server is asking about, a confirmed figure equal to the one on record, the RM's name as the actor, no `force_new`; a request to the borrower recorded as sent only if it is the one the server offers now, its text unchanged, to the borrower on record. Also the `/reset-opportunities` command (0.7.0). Code, not a prompt; it draws nothing |
 | `skills/pre-screen` | The six steps in the chat and step R (the request to the borrower), one question at a time (the document questions with the review link to see the documents, then the figures with the review link, then the structure), and the rules (no figure without a source, decisions only on the RM's word, nothing recorded twice, nothing said beyond what the step calls for, a request only as the server words it) |
 | `skills/policy-fit` | Steps 4 and 5 as the server computes them: the numbers block pasted as returned (cash flow with sources, global cash flow, the policy table, the verdict, the method notes), then the structure line quoted as returned |
-| `skills/pipeline` | All leads at once (0.9.0): "Process the unread mail from my leads" starts the server's bulk run (`process_mail`), the server's progress line each time it has changed (0.10.0: also between two finished leads), its brief pasted as returned, then the queue of open decisions, one at a time, each handed to its step of the pre-screen skill; "Show my leads" reads the brief again (`pipeline_brief`). "Send them all" sends only texts that are on screen. Since 0.12.0 a reply that would end with no question ends with the server's closing line (`next_line`): after a brief the RM asked for, after a memo, and when the queue is empty |
+| `skills/pipeline` | All leads at once (0.9.0): "Process the unread mail from my leads" starts the server's bulk run (`process_mail`), the server's progress line each time it has changed (0.10.0: also between two finished leads), its brief pasted as returned, then the queue of open decisions, one at a time, each handed to its step of the pre-screen skill; "Show my leads" reads the brief again (`pipeline_brief`). "Send them all" sends only texts that are on screen. A message is called what its kind says: a request, a reminder, a second request (0.13.0). Since 0.12.0 a reply that would end with no question ends with the server's closing line (`next_line`): after a brief the RM asked for, after a memo, and when the queue is empty |
 | `skills/prescreen-memo` | The nine-section memo, written from the short form of the fields (`get_operation` with `fields: "compact"`, 0.10.0; no shell command): fixed wording (including the RM's decisions and the ask), the closed lists of sections 7 and 8, the only two reasons to stop before drafting, `draft_memo` to Word and PDF, a four-item close (followed, in a chat that works from the queue, by the server's closing line) |
 | `tests/prescreen.test.tsx` | The guard's and `/reset-opportunities`' tests against a stand-in server (`claude plugin test`) |
 
@@ -95,9 +95,28 @@ confirm again. Where day 1 was just run to its end by hand, the first confirm ke
 | 4 | "Next." | The queue is read again: Great Lakes's numbers block (DSCR 1.32x, global 1.25x) and the structure; then "Approve the structure.", "Draft it." as above. Its memo says the second owner's PFS "arrived on December 1, 2026"; after its four closing items: "Nothing waits for you now." No line on IDP's own rules in any reply on Great Lakes |
 | end | "Show my leads." | The brief: two leads wait on the borrower, three memos are drafted. Then "Nothing waits for you now." |
 
+### Day 3 of the three-day story: the flags (0.13.0)
+
+Stage 3 (change request of Dec 10, 2026). `/reset-opportunities day-3 confirm` sets up the five leads at the end
+of a correct day 2 (the memos of Riverbend, Falls City and Great Lakes drafted; the requests to Maumee Valley and
+Allegheny Sign of November 30, 2026 unanswered), Monday, December 7, 2026 as the service's today, and Allegheny
+Sign's reply of December 4 in the mailbox, not collected. The end of day 2 is stored on the service like the end
+of day 1; where the service has stored neither, the first confirm plays both days, and the texts say so.
+
+| Step | The RM types | Claude answers with |
+|---|---|---|
+| start | "Show my leads." | The brief: Maumee Valley first ("No reply for 7 days. PFS reaches 90 days on December 20, 2026. Reminder drafted"), three memos, Allegheny Sign on "Mail waiting". Then the server's line on the waiting mail, though the queue has an entry |
+| 1 | "Process the unread mail from my leads." | One line that the mail of 1 lead is being processed, then the progress lines to "1 of 1 lead processed: …". The other four leads are not touched; the reply's attachment is a copy of the Form 1120-S on file, so IDP reads nothing again |
+| 2 | | The brief, then the queue's first entry: Allegheny Sign's second request as returned (it says what arrived and what is still missing). "Send it." |
+| 3 | | Maumee Valley's reminder as returned, with the paragraph on the personal financial statement. "Send it."; then "Nothing waits for you now." |
+| end | "Show my leads." | The brief: "Second request sent December 7, 2026; no reply yet", "Reminder sent December 7, 2026; no reply yet", three memos. Then "Nothing waits for you now." |
+
+The reminder, the second request and the sentence on the statement are the server's, offered in a sitting only; the
+model never says on its own that a borrower is late or that a statement is about to expire.
+
 "Next" holds in a chat where a brief was pasted, also after a brief the RM asked for with "Show my leads":
-it reads the queue again and takes its first entry the RM has not declined (after a closing line, the entry
-that line names). Said while a question is open (it ends the last reply) it passes that entry over for this
+it reads the queue again and takes its first entry the RM has not declined (after a closing line that names an
+entry, that one). Said while a question is open (it ends the last reply) it passes that entry over for this
 chat and records nothing. The dates in the two memos are the service's sentences (`memo_parts`), pasted as
 returned.
 
@@ -124,7 +143,7 @@ entry follows in the same reply, its question ends the reply and no line is adde
 | Steps, stage, what needs the RM | the service (`workbench_view`) | Which step the deal is on, which document questions are open, which figures need the RM's eyes (on a hand-written PFS the six of a fixed list; elsewhere hand-written or under 0.95 confidence, in use) and what IDP held back: computed by the server |
 | Decision guard | this plugin | A `record_decision` from the model is refused unless its target and option are ones the server offers now and a confirmed figure equals the one on record; the actor is always "Your name (RM)"; `force_new` is refused |
 | Server-side gates | the service | The structure can be approved only once the review is clear and the numbers were presented; an IDP rule is acknowledged only with a reason |
-| The brief, its queue, the progress lines, the closing line | the service (`batch_status`, `pipeline_brief`) | One state per lead from a fixed list of twelve, the row order, the counts, the words: the same on every run. The closing line (`next_line`, 0.12.0) is one of three texts, by the first state that holds: the line of the queue's first entry, the line on the waiting mail, "Nothing waits for you now."; in any other state the result carries none and the model adds none. The progress line counts the leads at each step of the work (waiting for the pull, mail being pulled, documents being sorted, being sent to IDP, being read by IDP with the number of documents, checks and numbers running), from what the service holds at that moment |
+| The brief, its queue, the progress lines, the closing line | the service (`batch_status`, `pipeline_brief`) | One state per lead from a fixed list of twelve, the row order, the counts, the words: the same on every run. The closing line (`next_line`, 0.12.0) is one of three texts, by the first state that holds: the line on the waiting mail (first since 0.13.0), the line of the queue's first entry, "Nothing waits for you now."; in any other state the result carries none and the model adds none. The progress line counts the leads at each step of the work (waiting for the pull, mail being pulled, documents being sorted, being sent to IDP, being read by IDP with the number of documents, checks and numbers running), from what the service holds at that moment |
 | `policy_fit`, `memo_parts` | the service | The rule tests, the rate walk, the structure line with the lien position, the numbers block of step 4 (`markdown.step_4_numbers`) and memo sections 3, 6, 7 and 8 are computed, not composed |
 | Review page | the service, opened by `review_link` | Each questioned document page by page under its question, each figure outlined on its page, with the buttons, in a browser, no account |
 
@@ -172,6 +191,8 @@ owners with their shares and, while nothing has been pulled, asks one question: 
 pull the chat names the open checklist items and, when nothing waits for the RM, offers the request the server
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
+
+0.13.0 (Dec 10, 2026; change request of Dec 10, 2026, stage 3, day 3; **needs the service at 0.13.0**, deployed first). (1) `/reset-opportunities day-3 [confirm]`: the sitting that starts where day 2 ends, with one reply waiting. The listing gives the service's words (`sets_up`); the result reads "5 leads at the end of day 2, 1 of them with mail waiting"; where a build plays two days (`start.plays`) the texts name both. The command's description and hint, and the listing of the plain reset, name `day-3`. (2) The pipeline skill calls a message of the queue what its `kind` says: a request, a reminder, a second request. (3) Step R of the pre-screen skill says when the service offers a reminder and a second request, and that the model never says on its own that a borrower is late or a statement about to expire. (4) The closing line: while a row reads "Mail waiting", the result's line is pasted whatever the queue holds; "Next" after it takes the queue's first entry the RM has not declined. The guard is unchanged: it checks a reminder and a second request against the offered text as it does a request. Against a service before 0.13.0 the command says that `day-3` is not set up there, and no reminder or second request is offered.
 
 0.12.0 (Dec 10, 2026; change request of Dec 10, 2026, after the first run of day 2; skill text, **needs the service at 0.12.0** for part 2, deployed first). (1) The review link at the document questions: step 3a of the pre-screen skill gives `review_link` in a line of its own before its question, so the RM sees the hand-written PFS and the other company's K-1 before deciding; the review page already shows each questioned document page by page under its question, so nothing changed there. Step 3b gives the link again and names only the figures still pending; with none pending it says that the figures are confirmed and goes on. (2) The closing line: the service returns one line on what is next (`next_line`, on `pipeline_brief`, the finished `batch_status` and `process_mail` with no new mail; each entry of `queue[]` carries its own) and the pipeline skill pastes it as the last line of the reply after a brief the RM asked for, after the four closing items of a memo, and after an answer, a run or a "Next" that finds the queue empty. "After a memo … add nothing" and "Do not suggest what to do next" are taken back for these places only. "Next" also works after a brief asked for with "Show my leads" and takes the entry the closing line names. When only entries the RM declined are left, the model says so in one line of its own in the line's place. Against a service before 0.12.0 no result carries the line and the model adds none: those replies end as in 0.11.0. (3) IDP's own rules: the line "`idp_rule.agrees: false` → mention that IDP's own rule disagrees" is gone from step 3. A rule that holds the review is in `review.idp_blocks[]` and is named as before; a rule in `review.idp_covered[]`, an acknowledged rule and a rule that does not block approval in IDP are not mentioned in the chat, at step 3, with the numbers or with the memo. The memo skill says the same where it lists the reasons to stop before a draft; the memo's own text is untouched. The per-lead runs end as before.
 
@@ -289,7 +310,7 @@ claude plugin validate .
 claude plugin test .
 ```
 
-6 tests of the guard against a stand-in server; no network.
+16 tests of the guard and the reset command against a stand-in server; no network.
 
 **A local service to develop against**, with the Riverbend mail and an in-process stand-in for IDP, no
 `.env`, nothing leaving the machine (from `../microservice`, port 8765, token `local-token`):

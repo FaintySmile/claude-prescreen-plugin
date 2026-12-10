@@ -289,7 +289,7 @@ test('/reset-opportunities: bare it lists what goes; with confirm the service re
   const preview = await $.command.run({ command: 'reset-opportunities' })
   expect(preview.text).toContain('This resets every opportunity on the pre-screen service (2)')
   expect(preview.text).toContain('Riverbend Roofing & Exteriors LLC (opp-riverbend-2026-001), now "memo drafted"')
-  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead.')
+  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead. A sitting of the demo story instead: /reset-opportunities day-1, /reset-opportunities day-2 or /reset-opportunities day-3.')
   expect(fetched.map(f => `${f.method} ${f.url}`)).toEqual(['GET http://127.0.0.1:8765/api/v1/opportunities'])
 
   const done = await $.command.run({ command: 'reset-opportunities', args: 'confirm' })
@@ -353,7 +353,10 @@ const SITTINGS = { current: null, sittings: [
   { name: 'day-2', in_force: true, date: '2026-12-02', weekday: 'Wednesday', title: 'Day 2: the replies', leads: ['opp-riverbend-2026-001', 'opp-great-lakes-2026-001', 'opp-falls-city-2026-001', 'opp-maumee-valley-2026-001', 'opp-allegheny-sign-2026-001'],
     sets_up: 'The five leads are set to the end of day 1: Riverbend\'s memo is drafted, and a request to each of the other four borrowers is recorded as sent on November 30, 2026. The replies of Falls City and Great Lakes are in the mailbox, not collected. After a request is recorded as sent, no reply is put into the mailbox. Every other lead is emptied; a lead that exists only in a sitting goes.',
     mail_waiting: 2, start: { after: 'day-1', estimate_minutes: 6, state: 'stored', how: 'replayed' } },
-  { name: 'day-3', in_force: false, date: '2026-12-07', weekday: 'Monday', title: 'Day 3', leads: [] },
+  { name: 'day-3', in_force: true, date: '2026-12-07', weekday: 'Monday', title: 'Day 3: the flags', leads: ['opp-riverbend-2026-001', 'opp-great-lakes-2026-001', 'opp-falls-city-2026-001', 'opp-maumee-valley-2026-001', 'opp-allegheny-sign-2026-001'],
+    sets_up: 'The five leads are set to the end of day 2: the memos of Riverbend, Falls City and Great Lakes are drafted, and the requests to Maumee Valley and Allegheny Sign are recorded as sent on November 30, 2026. The reply of Allegheny Sign is in the mailbox, not collected. After a message is recorded as sent, no reply is put into the mailbox. Every other lead is emptied; a lead that exists only in a sitting goes.',
+    mail_waiting: 1, start: { after: 'day-2', plays: ['day-2'], estimate_minutes: 3, state: 'stored', how: 'captured' } },
+  { name: 'day-4', in_force: false, date: '2026-12-14', weekday: 'Monday', title: 'Day 4', leads: [] },
 ] }
 // the service's answer to "day-2 confirm" when the end of day 1 is stored (service 0.11.0)
 const SAT2 = { reset: true, actor: 'Elena Brooks', count: 5, sitting: { name: 'day-2', date: '2026-12-02' }, removed: [], mail_waiting: 2,
@@ -364,6 +367,10 @@ const SAT2 = { reset: true, actor: 'Elena Brooks', count: 5, sitting: { name: 'd
     { opportunity_id: 'opp-maumee-valley-2026-001', borrower: 'Maumee Valley Machine Works, Inc.', restored: true, mail_placed: 0, mail_kind: null },
     { opportunity_id: 'opp-allegheny-sign-2026-001', borrower: 'Allegheny Sign & Lighting, Inc.', restored: true, mail_placed: 0, mail_kind: null },
   ] }
+// the service's answer to "day-3 confirm" when the end of day 2 is stored (service 0.13.0)
+const SAT3 = { ...SAT2, sitting: { name: 'day-3', date: '2026-12-07' }, mail_waiting: 1,
+  start: { after: 'day-2', plays: ['day-2'], estimate_minutes: 3, state: 'stored', how: 'captured' },
+  opportunities: SAT2.opportunities.map(o => (o.opportunity_id === 'opp-allegheny-sign-2026-001' ? { ...o, mail_placed: 1, mail_kind: 'reply' } : { ...o, mail_placed: 0, mail_kind: null })) }
 const SAT = { reset: true, actor: 'Elena Brooks', count: 2, sitting: { name: 'day-1', date: '2026-11-30' }, removed: [], opportunities: [
   { opportunity_id: 'opp-riverbend-2026-001', borrower: 'Riverbend Roofing Systems, Inc.', mail_placed: 0 },
   { opportunity_id: 'opp-maumee-valley-2026-001', borrower: 'Maumee Valley Machine Works, Inc.', mail_placed: 1 },
@@ -403,13 +410,15 @@ test('/reset-opportunities with a sitting that is not set up, or an unknown word
   server(on, d, calls, ran)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
-  for (const args of ['day-3 confirm', 'day-4', 'everything', 'day-1 now', 'day-2 now']) {
+  for (const args of ['day-4 confirm', 'day-5', 'everything', 'day-1 now', 'day-3 now']) {
     const r = await $.command.run({ command: 'reset-opportunities', args })
     expect(r.text).toContain('Nothing was reset. The sittings there are:')
     expect(r.text).toContain('- day-1: Monday, November 30, 2026, Day 1: five leads')
     expect(r.text).toContain('- day-2: Wednesday, December 2, 2026, Day 2: the replies')
     expect(r.text).not.toContain('Day 2: the replies (not set up')
-    expect(r.text).toContain('- day-3: Monday, December 7, 2026, Day 3 (not set up on this service yet)')
+    expect(r.text).toContain('- day-3: Monday, December 7, 2026, Day 3: the flags')
+    expect(r.text).not.toContain('Day 3: the flags (not set up')
+    expect(r.text).toContain('- day-4: Monday, December 14, 2026, Day 4 (not set up on this service yet)')
   }
   expect(fetched.some(f => f.method === 'POST')).toBe(false)
   // an older service: no sittings
@@ -494,6 +503,46 @@ test('/reset-opportunities day-2 where the end of day 1 is not stored yet: the l
   start = { after: 'day-1', estimate_minutes: 6, state: 'failed', would: 'replay', error: 'the bulk run of day-1 failed for opp-x' }
   expect((await $.command.run({ command: 'reset-opportunities', args: 'day-2' })).text)
     .toContain('The last build of the end of day 1 failed (the bulk run of day-1 failed for opp-x). The first confirm builds it and resets nothing')
+  expect(calls.length).toBe(0)
+  expect(ran.length).toBe(0)
+})
+
+// ------------------------------------------------------------------ day 3 (Dec 10, 2026, stage 3)
+
+test('/reset-opportunities day-3: the end of day 2 with one reply waiting, in the listing, the result and the note', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  let start: Record<string, unknown> | null = null
+  let answer: { status: number; body: unknown } = { status: 200, body: SAT3 }
+  const listing = () => ({ ...SITTINGS, sittings: SITTINGS.sittings.map(x => (x.name === 'day-3' && start ? { ...x, start } : x)) })
+  restService(on, fetched, f => (f.method === 'GET' ? { status: 200, body: listing() } : answer))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const run = (args: string) => $.command.run({ command: 'reset-opportunities', args })
+
+  const preview = await run('day-3')
+  expect(preview.text).toContain('This sets up the sitting day-3 for every RM: Monday, December 7, 2026 becomes the service\'s today')
+  expect(preview.text).toContain(SITTINGS.sittings[2]!.sets_up!)
+  expect(preview.text).not.toContain('by script')
+  expect(preview.text).toContain('Type /reset-opportunities day-3 confirm to go ahead.')
+  expect(fetched.every(f => f.method === 'GET')).toBe(true)
+
+  const done = await run('day-3 confirm')
+  expect(done.text.split('\n')[0]).toBe('Reset by Elena Brooks to the sitting day-3, Monday, December 7, 2026: 5 leads at the end of day 2, 1 of them with mail waiting.')
+  expect(done.text.split('\n').slice(1)).toEqual(['- Riverbend Roofing Systems, Inc.', '- Great Lakes Print & Packaging, Inc.', '- Falls City Catering Company, Inc.', '- Maumee Valley Machine Works, Inc.', '- Allegheny Sign & Lighting, Inc.: its reply is in the mailbox'])
+  expect(done.context?.[0]).toBe('The RM ran /reset-opportunities day-3: the pre-screen service is at the start of the sitting day-3, and its today is Monday, December 7, 2026. The leads stand where day 2 left them, and one of them has mail waiting. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Use the service\'s date as today, not the date you know from elsewhere. Read the leads again before saying anything about them.')
+  expect(fetched.at(-1)!.body).toEqual({ actor: 'Elena Brooks', sitting: 'day-3' })
+
+  // a service that has stored neither end: the build plays both days, and the texts say so
+  start = { after: 'day-2', plays: ['day-1', 'day-2'], estimate_minutes: 9, state: 'missing', would: 'replay' }
+  expect((await run('day-3')).text).toContain('The end of day 2 is not stored on this service yet. The first confirm builds it and resets nothing: the service plays day 1 and day 2 by script, about 9 minutes, and until it is stored no lead can be worked on.')
+  answer = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'day-3', date: '2026-12-07' }, preparing: { ...start, state: 'preparing', step: 'day-1: the reset' } } }
+  const first = await run('day-3 confirm')
+  expect(first.text).toContain('it plays day 1 and day 2 by script, about 9 minutes in all (now: day-1: the reset)')
+  expect(first.context?.[0]).toContain('by playing day 1 and day 2 by script')
+  // the leads stand at the end of day 2 (it was run by hand): kept and reset at once
+  start = { after: 'day-2', plays: ['day-2'], estimate_minutes: 3, state: 'missing', would: 'capture' }
+  expect((await run('day-3')).text).toContain('The leads stand there now, so the confirm keeps them as the stored start and resets at once.')
   expect(calls.length).toBe(0)
   expect(ran.length).toBe(0)
 })

@@ -211,8 +211,12 @@ there: the queue's next entry, the question whether to draft the memo, follows i
 ### R. The request to the borrower
 The server offers it (`request_to_borrower` with `offered: true`, in `opportunity_status` and, after
 the numbers, in `policy_fit`; `proposals` in `workbench_view`): when a checklist item is open (no
-document has arrived for it), or when rule 5.1 or 5.3 is an Exception after the numbers. It is never
-your idea.
+document has arrived for it), or when rule 5.1 or 5.3 is an Exception after the numbers. It also
+offers a reminder, when a message to the borrower has had no reply for the set number of days,
+and a second request, when a reply did not bring the document asked for. Both are shown and sent
+like a request: the server's text, the RM's word on that text. It is never your idea, and you never
+say on your own that a borrower is late or that a statement is about to expire: the brief and the
+message say it.
 "What is <borrower> waiting for?" → `opportunity_status`: say the count, the open item
 (`waiting_for`), and, only when `request_to_borrower.offered` is true, that a request to the borrower
 is ready.
@@ -240,7 +244,9 @@ There is no tool that resets an opportunity. When the RM asks to reset, restart 
 A sitting is reset by its name: `/reset-opportunities day-1` lists what it sets up, and
 `/reset-opportunities day-1 confirm` sets the five leads to the start of day 1. In the same way
 `/reset-opportunities day-2` and `/reset-opportunities day-2 confirm` set them to the start of
-day 2: the end of day 1, with two replies waiting in the mailbox. Plain `/reset-opportunities`
+day 2: the end of day 1, with two replies waiting in the mailbox. And `/reset-opportunities day-3`
+and `/reset-opportunities day-3 confirm` set them to the start of day 3: the end of day 2, with
+one reply waiting in the mailbox. Plain `/reset-opportunities`
 resets the three leads of the per-lead runs, as before. When the RM asks to reset, give the
 commands with what each does, and do not choose for the RM.
 After a note that the RM ran it, everything earlier in the chat about any lead no longer holds: read the

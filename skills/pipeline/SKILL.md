@@ -50,8 +50,10 @@ After the brief of a run, take the first entry of `queue[]`. After a brief the R
 of the RM read the queue again (`pipeline_brief`) and take its first entry that the RM has not
 declined in this chat. The order is the server's. By the entry's kind:
 
-- **`request`.** `borrower_request` for that lead. Paste the recipient, the subject and the body
-  as returned. One question: send it or not. On "Send it", the pre-screen skill, step R.
+- **`request`.** `borrower_request` for that lead. Call the message what its `kind` says: a
+  reminder, a second request, and with any other kind a request. Paste the recipient, the subject
+  and the body as returned. One question: send it or not. On "Send it", the pre-screen skill,
+  step R.
 - **`document_questions`, `figures`, `idp_hold`.** The pre-screen skill, step 3 (3a, 3b, "What IDP
   held back"), for that lead. The run has pulled, read and checked the lead: do not pull again and
   do not go back to steps 1 and 2.
@@ -85,8 +87,9 @@ asks. If the RM names a lead, go to that lead.
 "Next", in a chat where you have pasted a brief → `pipeline_brief`; take the first entry of
 `queue[]` that the RM has not declined in this chat, as after any answer. The RM says it after a
 memo and after a brief asked for with "show my leads": the closing line ends those replies, and
-the next entry waits for this word. After a closing line, "Next" takes the entry that line names,
-also when an earlier question on that entry was left unanswered. Said while a question of yours is
+the next entry waits for this word. After a closing line that names an entry, "Next" takes that entry,
+also when an earlier question on it was left unanswered. After the line on the waiting mail it takes
+the first entry of `queue[]` that the RM has not declined in this chat. Said while a question of yours is
 open (it ends your last reply), pass over that entry for this chat and record nothing: it is not a
 send-back, a dispute or an acknowledgement. Do not paste the brief again for it.
 
@@ -99,11 +102,13 @@ the reply, in these places and no others:
 - after the four closing items of a memo: read `pipeline_brief` for it;
 - after an answer, a run or a "Next" that finds the queue empty.
 
-Which line: the `next_line` of the first entry of `queue[]` that the RM has not declined in this
-chat; when the queue is empty, the `next_line` of the result. If the result carries none, add none.
+Which line: when a row of the brief reads "Mail waiting", the `next_line` of the result, whatever
+the queue holds. Otherwise the `next_line` of the first entry of `queue[]` that the RM has not
+declined in this chat; when the queue is empty, the `next_line` of the result. If the result carries
+none, add none.
 Where the queue's next entry follows in the same reply, its question ends the reply and no line is
-added. When entries are left but the RM has declined them all in this chat, paste no line of the
-server: say in one line of your own that only declined entries are left (which, and that it was not
+added. When entries are left but the RM has declined them all in this chat, and no row reads "Mail
+waiting", paste no line of the server: say in one line of your own that only declined entries are left (which, and that it was not
 sent or not decided), in the same place, and stop. Every other ending (an error, a refused memo,
 numbers with no structure and no request) stays as its step says. Beyond these lines, do not suggest
 what to do next.
