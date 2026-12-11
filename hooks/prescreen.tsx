@@ -23,7 +23,14 @@
 //   starts where day 2 ends, with one reply waiting, in the same way; on a service that has stored neither end,
 //   the build plays both days (`plays`).
 //
+//   `proactive-1` (Dec 10, 2026, the proactive demo) is built on the end of day 1 and a short run of its own; its
+//   texts are its own too, since no mail waits in it.
+//
 // - `process_mail` (the bulk run, Dec 6, 2026) carries the RM who gave the command: the configured name.
+//
+// - The assistant speaks first, in the sitting `proactive-1` and in the desktop app only (the block "the assistant
+//   speaks first" below): the plugin submits "Morning brief" once in a new chat, and "Check in" in the day's chat
+//   when the service has a notice. In any host it runs the drafter of a background memo, as an agent of the chat.
 //
 // A weaker model changes none of it.
 import type { CommandRunInput, CommandRunResult, EngineInterface, PluginOptions, Register } from 'claude-code'
@@ -144,6 +151,99 @@ const address = (v: unknown): string => {
   return (m?.[1] ?? s).trim().toLowerCase()
 }
 
+// ------------------------------------------------------------------ the assistant speaks first (Dec 10, 2026)
+
+const OPENING = 'Morning brief'
+const CHECK_IN = 'Check in'
+export const DRAFTER = 'prescreen:memo-drafter'
+// how often the timer looks: in the day's chat; where the session draws nowhere yet (no request is made then); in
+// any other chat, which can only become the day's chat by an opening
+const WATCH_MS = 4000
+const UNSEEN_MS = 2000
+const ELSEWHERE_MS = 20000
+
+type Draft = { opportunity: string; id: string }
+type Chat = {
+  used: boolean // something was said or run in it: it is not a new chat any more
+  writing: boolean // a reply of the main conversation is being written
+  opened: boolean // the plugin has submitted the opening here
+  told: Set<string> // the notices the plugin has submitted a "Check in" for
+  drafts: Map<string, Draft> // the drafters this chat runs, by the agent's id
+}
+const newChat = (): Chat => ({ used: false, writing: false, opened: false, told: new Set(), drafts: new Map() })
+
+const drafterPrompt = (d: Draft): string =>
+  `Draft the pre-screen memo for the lead with opportunity_id "${d.opportunity}" in the background, by the prescreen-memo skill. draft_id: "${d.id}". Pass this draft_id with memo_parts, draft_memo and memo_draft_failed.`
+
+// One look. What it finds decides the one prompt it may submit, and when to look again (ms). The read marks nothing.
+async function look($: Engine, options: PluginOptions, chat: Chat): Promise<number> {
+  // the desktop app attaches its surface; `claude -p` and other hosts draw nowhere, and there nothing is submitted
+  if (!(await $.session.surfaces()).includes('desktop')) return UNSEEN_MS
+  if (chat.writing) return UNSEEN_MS
+  const r = await service($, options, 'GET', '/api/v1/proactive')
+  const now: Json = r.status === 200 && r.body ? r.body : {}
+  if (now.active !== true) return ELSEWHERE_MS
+  if (now.opening?.given !== true) {
+    // a new chat: nothing was run in it here, and it holds no message (a resumed or forked one does)
+    if (chat.used || chat.opened || (await $.session.messages()).length) return ELSEWHERE_MS
+    if (chat.used || chat.writing) return UNSEEN_MS // the RM was faster
+    chat.opened = true
+    void $.prompt.submit({ text: OPENING, asUser: true }).catch(() => undefined)
+    return WATCH_MS
+  }
+  if (now.opening.chat !== (await $.session.id())) return ELSEWHERE_MS
+  const fresh = (Array.isArray(now.notices) ? now.notices : []).map((n: Json) => String(n.id)).filter((id: string) => !chat.told.has(id))
+  if (fresh.length && !chat.writing) {
+    for (const id of fresh) chat.told.add(id) // once for a notice, written or not
+    void $.prompt.submit({ text: CHECK_IN, asUser: true }).catch(() => undefined)
+  }
+  return WATCH_MS
+}
+
+function watch($: Engine, options: PluginOptions, chat: Chat, ms: number): void {
+  $.clock.after(ms, async () => {
+    let next = ELSEWHERE_MS // the service did not answer: later
+    try {
+      next = await look($, options, chat)
+    } catch {
+      // a look that failed is one look less
+    }
+    watch($, options, chat, next)
+  })
+}
+
+// The service has started a background draft: an agent of this chat writes the memo. Where none can run, the service
+// hears it at once and the RM is told, rather than after the limit. The engine does not report the end of an agent a
+// plugin started into the chat (seen on 2.1.310 and 2.1.345), so the model writes no line about it.
+async function startDrafter($: Engine, options: PluginOptions, chat: Chat, d: Draft): Promise<void> {
+  let why = ''
+  try {
+    const r = await $.agent.spawn({ subagentType: DRAFTER, description: 'Drafting the memo', prompt: drafterPrompt(d) })
+    if (r.agentId) {
+      chat.drafts.set(r.agentId, d)
+      return
+    }
+    why = String(r.deny ?? 'no agent was started')
+  } catch (err) {
+    why = String(err)
+  }
+  await draftOver($, options, d, `the drafter could not be started: ${why}`)
+}
+
+// The drafter has stopped. Where the memo is on record this changes nothing; else the draft has failed.
+async function draftOver($: Engine, options: PluginOptions, d: Draft, why: string): Promise<void> {
+  await service($, options, 'POST', `/api/v1/opportunities/${encodeURIComponent(d.opportunity)}/memo-drafts/${encodeURIComponent(d.id)}/failed`, { reason: why.slice(0, 300) }).catch(() => undefined)
+}
+
+// the text a tool call answered with, as JSON: the service's result
+const answered = (r: { text?: unknown }): Json | null => {
+  try {
+    return JSON.parse(String(r.text ?? '')) as Json
+  } catch {
+    return null
+  }
+}
+
 // ------------------------------------------------------------------ /reset-opportunities
 
 export const RESET = 'reset-opportunities'
@@ -205,9 +305,11 @@ const minutes = (start: Json | null | undefined): string => {
   return Number.isFinite(n) && n > 0 ? `about ${n} minute${n === 1 ? '' : 's'}` : ''
 }
 
-// the days a build plays by script: "day 1"; "day 1 and day 2" when the end of day 1 is not stored either
+// the days a build plays by script: "day 1"; "day 1 and day 2" when the end of day 1 is not stored either. The start
+// of proactive-1 takes a run of its own: "the early run of the day"
 const played = (start: Json): string => {
-  const days: string[] = (Array.isArray(start.plays) && start.plays.length ? start.plays : [start.after]).map(dayName)
+  const days: string[] = (Array.isArray(start.plays) && start.plays.length ? start.plays : [start.after])
+    .map((name: unknown) => (/^proactive-/.test(String(name)) ? 'the early run of the day' : dayName(name)))
   return days.length > 1 ? `${days.slice(0, -1).join(', ')} and ${days[days.length - 1]}` : days[0] ?? ''
 }
 
@@ -216,18 +318,19 @@ const played = (start: Json): string => {
 function startLines(found: Json): string[] {
   const start: Json | undefined = found.start && typeof found.start === 'object' ? found.start : undefined
   if (!start || start.state === 'stored') return []
-  const before = dayName(start.after)
+  // what is stored: the end of the day before, or the start of a sitting that follows no played day
+  const what = found.proactive ? `The start of ${String(found.name)}` : `The end of ${dayName(start.after)}`
   const confirm = `/${RESET} ${String(found.name)} confirm`
   const long = minutes(start) || 'some minutes'
   if (start.state === 'preparing') {
-    return ['', `The end of ${before} is being built on this service now${start.step ? ` (${String(start.step)})` : ''}: ${long} in all. Until it is stored no lead can be worked on. Type ${confirm} when it is done.`]
+    return ['', `${what} is being built on this service now${start.step ? ` (${String(start.step)})` : ''}: ${long} in all. Until it is stored no lead can be worked on. Type ${confirm} when it is done.`]
   }
   if (start.would === 'capture') {
-    return ['', `The end of ${before} is not stored on this service yet. The leads stand there now, so the confirm keeps them as the stored start and resets at once.`]
+    return ['', `${what} is not stored on this service yet. The leads stand there now, so the confirm keeps them as the stored start and resets at once.`]
   }
-  const why = start.state === 'failed' ? `The last build of the end of ${before} failed${start.error ? ` (${String(start.error).slice(0, 200)})` : ''}.`
-    : start.state === 'stale' ? `The end of ${before} stored on this service was made from other inputs.`
-      : `The end of ${before} is not stored on this service yet.`
+  const why = start.state === 'failed' ? `The last build of ${what.charAt(0).toLowerCase()}${what.slice(1)} failed${start.error ? ` (${String(start.error).slice(0, 200)})` : ''}.`
+    : start.state === 'stale' ? `${what} stored on this service was made from other inputs.`
+      : `${what} is not stored on this service yet.`
   return ['', `${why} The first confirm builds it and resets nothing: the service plays ${played(start)} by script, ${long}, and until it is stored no lead can be worked on. Then type ${confirm} again; from then on the reset takes seconds.`]
 }
 
@@ -294,10 +397,10 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
     // the stored start is not there yet: the service builds it first (it plays the day before by script) and
     // has reset nothing
     const start: Json = r.body.preparing
-    const before = dayName(start.after)
+    const what = found.proactive ? `The start of ${String(found.name)}` : `The end of ${dayName(start.after)}`
     const long = minutes(start) || 'some minutes'
     return {
-      text: `Nothing was reset yet. The end of ${before} is not stored on this service, so the service is building it now: it plays ${played(start)} by script, ${long} in all${start.step ? ` (now: ${String(start.step)})` : ''}. Until it is stored no lead can be worked on. /${RESET} ${String(found.name)} shows where it stands; when it is stored, type /${RESET} ${String(found.name)} confirm again, and the reset takes seconds.`,
+      text: `Nothing was reset yet. ${what} is not stored on this service, so the service is building it now: it plays ${played(start)} by script, ${long} in all${start.step ? ` (now: ${String(start.step)})` : ''}. Until it is stored no lead can be worked on. /${RESET} ${String(found.name)} shows where it stands; when it is stored, type /${RESET} ${String(found.name)} confirm again, and the reset takes seconds.`,
       context: [
         `The RM ran /${RESET} ${String(found.name)}, and nothing was reset yet: the pre-screen service is building the start of that sitting by playing ${played(start)} by script, ${long}. Until the RM has run the reset again, the leads change under that script and the service refuses pulls, runs and decisions: do not read or work on a lead, and say so if the RM asks for one.`,
       ],
@@ -312,6 +415,19 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
   const still = 'Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Use the service\'s date as today, not the date you know from elsewhere. Read the leads again before saying anything about them.'
   const mailLine = (o: Json): string =>
     `- ${String(o.borrower)}${o.mail_placed ? (o.mail_kind === 'reply' ? ': its reply is in the mailbox' : ': its first mail is in the mailbox') : ''}`
+  if (found.proactive) {
+    // the proactive day: no mail waits, and two leads were read before the RM came in
+    return {
+      text: [
+        `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: ${done.length} leads, 2 of them read this morning, none with mail waiting.`,
+        ...done.map(mailLine),
+      ].join('\n'),
+      context: [
+        `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. Two leads were read this morning, four requests are on record, and no lead has mail waiting. ${still}`,
+      ],
+      isTextDisplayOnly: true,
+    }
+  }
   const start: Json | undefined = r.body.start && typeof r.body.start === 'object' ? r.body.start : undefined
   if (start) {
     // a sitting that starts where another ends (day-2, day-3): the leads stand there, some with mail waiting
@@ -369,7 +485,7 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
         '',
         'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to "mail waiting" with nothing pulled, until an RM pulls its mail. A demo reply already released is taken out of the mailbox. A lead that exists only in a sitting of the demo story goes, with its mail, and the service is back at the real date.',
         '',
-        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1, /${RESET} day-2 or /${RESET} day-3.`,
+        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1, /${RESET} day-2, /${RESET} day-3 or /${RESET} proactive-1.`,
       ].join('\n'),
       isTextDisplayOnly: true,
     }
@@ -403,17 +519,35 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
 
 export const register: Register = (on, options) => {
   const rm = typeof options.rm_name === 'string' ? options.rm_name.trim() : ''
+  const chat = newChat()
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: RESET,
-      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1, day-2, day-3). Asks to confirm',
-      argumentHint: '[day-1|day-2|day-3] [confirm]',
+      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1, day-2, day-3, proactive-1). Asks to confirm',
+      argumentHint: '[day-1|day-2|day-3|proactive-1] [confirm]',
     })
+    // the terminal has a person at its prompt and no timer; the desktop app runs the engine as a host does
+    if (!e.isInteractive) watch($, options, chat, UNSEEN_MS)
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: RESET }, ($, e) => resetCommand($, e, options, rm))
+  on('command.run', { command: RESET }, ($, e) => {
+    chat.used = true // the chat of the reset is not the day's chat
+    return resetCommand($, e, options, rm)
+  })
+
+  on('turn.start', ($, e, next) => {
+    if (e.agentId === undefined) chat.used = chat.writing = true
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined) chat.writing = false
+    const draft = e.agentId === undefined ? undefined : chat.drafts.get(e.agentId)
+    if (draft) await draftOver($, options, draft, `the drafter ended (${e.reason}) without a memo`)
+    return next(e)
+  })
 
   on('tool.call', async ($, e, next) => {
     const m = TOOL.exec(String(e.tool))
@@ -421,6 +555,24 @@ export const register: Register = (on, options) => {
     const tool = m[1] ?? ''
     const args = e as unknown as Json
     const id = typeof args.opportunity_id === 'string' ? args.opportunity_id : ''
+
+    // the drafter of a background memo: its draft's id on its calls, should it leave it out. What else it may call is
+    // the list in agents/memo-drafter.md. 2.1.310 does not show a plugin the calls of an agent it started: there the
+    // id in the drafter's task has to do; the service sets the RM's name on the memo on every version
+    const draft = e.agentId === undefined ? undefined : chat.drafts.get(e.agentId)
+    if (draft && ['memo_parts', 'draft_memo', 'memo_draft_failed'].includes(tool)) {
+      return next({ ...e, draft_id: draft.id } as typeof e)
+    }
+    // the opening marks the chat it was given in; only the plugin knows which one this is
+    if (tool === 'pipeline_brief' && (args.opening === true || args.chat !== undefined)) {
+      return next({ ...e, chat: args.opening === true ? await $.session.id() : undefined } as typeof e)
+    }
+    if (tool === 'memo_parts' && args.background === true) {
+      const r = await next(e)
+      const started = r.deny === undefined && !r.isError ? answered(r) : null
+      if (started?.draft_id) await startDrafter($, options, chat, { opportunity: id, id: String(started.draft_id) })
+      return r
+    }
 
     if (tool === 'run_checks' && args.force_new === true) {
       return { deny: 'prescreen: force_new uploads the dossier to IDP a second time. The RM starts that, not the assistant: leave force_new out.' }

@@ -22,8 +22,9 @@ numbers are the exception: step 4 always shows the server's numbers block.
    the document and page/line or sheet cell from `inputs[].source`, "quick spread", "policy n.n" or
    "opportunity record". If a figure is missing, say it is missing.
    The numbers block of step 4 is the server's text: paste it as it is, with the sources it carries.
-   So is the brief of the pipeline skill: paste it as it is; its figures need no source added. So is
-   that skill's closing line.
+   So is the brief of the pipeline skill: paste it as it is; its figures need no source added. So are
+   that skill's closing line and closing summary, its greeting and first-step line, the lines of its
+   notices and its background line.
 2. **`decision_target` is copied, never built.** Take it from `exceptions[]`,
    `review.pending_confirmations[]` or `review.idp_blocks[]` exactly as returned.
 3. **Decisions are the RM's.** Call `record_decision` only after the RM said so in this chat, with
@@ -51,8 +52,8 @@ numbers are the exception: step 4 always shows the server's numbers block.
    step 1; who sent what, the counts, what waits, the open items and the offer at step 2;
    the document questions and the figures at step 3; the numbers block at step 4; the structure line
    at step 5. What the deal waits for, and the request as returned, at step R.
-   For all leads at once (the pipeline skill): the progress lines, the brief and the closing line,
-   as the server returns them. A failed check, a check
+   For all leads at once (the pipeline skill): the progress lines, the brief, the closing line and
+   that skill's other lines of the server (rule 1), as the server returns them. A failed check, a check
    that cannot be verified, a
    missing input and an IDP hold are part of those lists: name them. Add no observation of your own
    about identifiers, dates, codes, names, notes on a form or figures you compared yourself. Nothing
@@ -200,10 +201,12 @@ and the numbers were presented, ask one question: approve the structure or send 
 approves: `record_decision` with target `{"type": "structure"}`, decision `confirm` and `reason` =
 `structure.one_line`; to send it back, `dispute` with the RM's reason. That only writes the opportunity
 log; nothing is sent. The server refuses an approval before the review is clear
-(`structure_not_offered`). Then say in one line that the structure is approved and recorded, and that
-the next step is the memo. Do not repeat the structure's figures there: they were shown, with their
-sources, before the RM approved. When you work from the queue of the pipeline skill, do not stop
-there: the queue's next entry, the question whether to draft the memo, follows in the same reply.
+(`structure_not_offered`). Then say in one line that the structure is approved and recorded; add that
+the next step is the memo, unless the pipeline skill's `memo` entry for the lead says `background`.
+Do not repeat the structure's figures there: they were shown, with their sources, before the RM
+approved. When you work from the queue of the pipeline skill, do not stop there: the queue's next
+entry follows in the same reply, as that skill's `memo` entry says: the question whether to draft the
+memo, or the line that it is being drafted in the background and the entry after it.
 
 ### 6. The memo
 "Draft the memo" → the **prescreen-memo** skill. Close as the prescreen-memo skill says.
@@ -246,7 +249,9 @@ A sitting is reset by its name: `/reset-opportunities day-1` lists what it sets 
 `/reset-opportunities day-2` and `/reset-opportunities day-2 confirm` set them to the start of
 day 2: the end of day 1, with two replies waiting in the mailbox. And `/reset-opportunities day-3`
 and `/reset-opportunities day-3 confirm` set them to the start of day 3: the end of day 2, with
-one reply waiting in the mailbox. Plain `/reset-opportunities`
+one reply waiting in the mailbox. And `/reset-opportunities proactive-1` and
+`/reset-opportunities proactive-1 confirm` set them to the start of the proactive day: Monday,
+December 7, 2026, with two leads read before the RM came in and no mail waiting. Plain `/reset-opportunities`
 resets the three leads of the per-lead runs, as before. When the RM asks to reset, give the
 commands with what each does, and do not choose for the RM.
 After a note that the RM ran it, everything earlier in the chat about any lead no longer holds: read the
@@ -270,6 +275,7 @@ lead again before saying anything.
 | `structure_not_offered` | the review is not clear yet, or the numbers were not presented on it: finish step 3, then run the numbers. With a rule not met there is no structure: step 4's last paragraph |
 | `rule_not_met` | `draft_memo` or `memo_parts` while a rule is an Exception: there is no memo while a rule is not met; say so, nothing else |
 | `open_item` | `draft_memo` or `memo_parts` while a checklist item is open: no structure and no memo while a document is missing; say so, nothing else |
+| `draft_under_way` | `draft_memo` or `memo_parts` while the lead's memo is being drafted in the background: say so in one line and start no other draft |
 | `operation_running` | the bulk run is processing this lead (or a pull or read runs): wait until `batch_status` shows it through, then act |
 | `batch_not_found` / `no_batch` / `actor_required` | the bulk run: see the **pipeline** skill's error table |
 | `request_not_offered` / `request_changed` / `text_changed` / `recipient_mismatch` | the request is not the one the server offers now, or its text or recipient differs: `borrower_request` again, show it as returned, send only after the RM approves that text |

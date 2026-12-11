@@ -1,6 +1,6 @@
 ---
 name: pipeline
-description: Work on all of the RM's leads at once with the prescreen MCP tools - process the unread mail of every lead in one run (pull, IDP read, checks, numbers), show the progress, paste the server's brief, then take the RM through the open decisions one at a time. Use when the RM asks about several leads or all of them (e.g. "Process the unread mail from my leads", "Process what came in", "Show my leads", "What's new on my leads?", "What needs me today?").
+description: Work on all of the RM's leads at once with the prescreen MCP tools - process the unread mail of every lead in one run (pull, IDP read, checks, numbers), show the progress, paste the server's brief, then take the RM through the open decisions one at a time; open the day with "Morning brief" and tell the RM what came up with "Check in". Use when the RM asks about several leads or all of them (e.g. "Process the unread mail from my leads", "Process what came in", "Show my leads", "What's new on my leads?", "What needs me today?", "Morning brief", "Check in").
 ---
 
 # Pipeline playbook
@@ -17,7 +17,9 @@ do not apply there.
 - On the RM's command you start the run that pulls the mail of every lead, lets IDP read it, runs
   the checks and runs the numbers. That needs no approval: nothing is decided and nothing is sent.
 - Here you never record a decision, never send a request and never draft a memo on your own. Those
-  happen at the steps of the pre-screen skill, on the RM's word.
+  happen at the steps of the pre-screen skill, on the RM's word. A memo in the background is not on
+  your own: it is drafted on the RM's approval of the structure, when the server's entry says
+  `background`.
 
 ## 1. Process the mail
 
@@ -43,12 +45,20 @@ figure or add a sentence. It carries its own heading, so add none.
 "Show my leads", "What needs me today?" and the like, with no run asked for → `pipeline_brief`, and
 paste it the same way, then the closing line (step 3). Do not start a run for these.
 
+"Morning brief" → `pipeline_brief` with `opening: true`. If the result carries a `greeting`, paste it
+as a line of its own. Paste the brief as it is. End the reply with the `first_step_line` of the
+result, as returned; if the result carries none, end as after "Show my leads" (step 3, "The closing
+line"). Show no entry of the queue and ask nothing. Do not start a run for it, and write no notice in
+it.
+
 ## 3. One decision at a time
 
 After the brief of a run, take the first entry of `queue[]`. After a brief the RM asked for with
 "show my leads" the entry is not shown: the closing line ends the reply (below). After each answer
-of the RM read the queue again (`pipeline_brief`) and take its first entry that the RM has not
-declined in this chat. The order is the server's. By the entry's kind:
+of the RM read the queue again (`pipeline_brief`). When the lead the answer was about has an entry in
+it that the RM has not declined, take that entry: stay on a lead until it has nothing left for the
+RM. Otherwise take the queue's first entry that the RM has not declined in this chat. The order is
+the server's, but for the lead in hand. By the entry's kind:
 
 - **`request`.** `borrower_request` for that lead. Call the message what its `kind` says: a
   reminder, a second request, and with any other kind a request. Paste the recipient, the subject
@@ -60,8 +70,13 @@ declined in this chat. The order is the server's. By the entry's kind:
 - **`numbers`.** The pre-screen skill, steps 4 and 5, for that lead: the numbers block, then the
   structure, and one question, approve or send back. Do not wait for "Run the numbers".
 - **`structure`.** The pre-screen skill, step 5: one question, approve or send back.
-- **`memo`.** One question: draft the memo or not. On yes, the **prescreen-memo** skill. After its
-  four closing items the reply ends as "The closing line" below says.
+- **`memo`.** By the entry's `mode`. With `ask`, or with no mode: one question, draft the memo or
+  not. On yes, the **prescreen-memo** skill; after its four closing items the reply ends as "The
+  closing line" below says. With `background`: ask nothing. Call `memo_parts` with
+  `background: true` for that lead and paste the `background_line` it returns. That call starts the
+  draft: an agent of the plugin writes the memo outside this chat. Do not start one yourself, do not
+  write the memo here and do not wait for it: go on to the queue's next entry in the same reply. The
+  server tells the RM when the memo is ready ("Check in").
 
 The result of an answer and the next entry go in the same reply: first the one line on what was
 done (for a request: sent, to whom, when), then the next entry.
@@ -84,6 +99,10 @@ A "no" ("do not send", "skip", "not now") is not recorded anywhere: the entry st
 queue. Pass over it for the rest of this chat and take the next one; come back to it only if the RM
 asks. If the RM names a lead, go to that lead.
 
+"Start", after a first-step line → `pipeline_brief`; take the first entry of `queue[]` of the lead that
+line named, as "Next" takes the entry a closing line named. With no first-step line in this chat,
+treat it as "Next".
+
 "Next", in a chat where you have pasted a brief → `pipeline_brief`; take the first entry of
 `queue[]` that the RM has not declined in this chat, as after any answer. The RM says it after a
 memo and after a brief asked for with "show my leads": the closing line ends those replies, and
@@ -100,12 +119,13 @@ the reply, in these places and no others:
 
 - after a brief the RM asked for with "show my leads";
 - after the four closing items of a memo: read `pipeline_brief` for it;
-- after an answer, a run or a "Next" that finds the queue empty.
+- after an answer, a run or a "Next" that finds the queue empty;
+- at the end of a "Morning brief" with no first-step line, and of a "Check in" with no notice.
 
 Which line: when a row of the brief reads "Mail waiting", the `next_line` of the result, whatever
 the queue holds. Otherwise the `next_line` of the first entry of `queue[]` that the RM has not
-declined in this chat; when the queue is empty, the `next_line` of the result. If the result carries
-none, add none.
+declined in this chat; when the queue is empty, the `closing_summary` of the result if it carries one,
+and otherwise its `next_line`. If the result carries none, add none.
 Where the queue's next entry follows in the same reply, its question ends the reply and no line is
 added. When entries are left but the RM has declined them all in this chat, and no row reads "Mail
 waiting", paste no line of the server: say in one line of your own that only declined entries are left (which, and that it was not
@@ -113,12 +133,27 @@ sent or not decided), in the same place, and stop. Every other ending (an error,
 numbers with no structure and no request) stays as its step says. Beyond these lines, do not suggest
 what to do next.
 
+**"Check in".** The plugin sends it when the server has something to tell the RM, and the RM may type
+it. → `pipeline_brief` with `check_in: true`. Paste the `line` of each entry of `notices[]`, in the
+order returned, each as a paragraph of its own; after a line of kind `memo_ready`, the two links the
+notice carries, and nothing else of the memo. Then tell the server which notices you wrote
+(`pipeline_brief` with their ids in `written`). If that second result carries a `closing_summary`,
+paste it. Otherwise add nothing: no brief, no entry of the queue, no closing line, no question. With
+no notice returned, the reply is the closing summary or the closing line of the result, as after
+"Show my leads". Notices come only with a "Check in": write none in any other reply.
+
+A question of yours that was open before a "Check in" stays open. "Send it" and the like still answer
+it. "Go ahead" after an arrival line does not answer it: it starts the run (step 1, as "Process the
+unread mail from my leads"), and nothing is sent. "Next" passes over the entry of the open question,
+as when the question ends your last reply.
+
 ## Rules
 
-1. **The brief, the progress lines and the closing line are the server's text.** Paste them as they
-   are. The figures in the brief need no source added: the brief is the server's, like the numbers
-   block. You add no figure, no ranking and no opinion on a lead, and you do not reword the closing
-   line or write one of your own where the server returns none.
+1. **The brief, the progress lines and the closing line are the server's text.** So are the greeting,
+   the first-step line, the lines of the notices, the background line and the closing summary. Paste
+   them as they are. The figures in the brief need no source added: the brief is the server's, like
+   the numbers block. You add no figure, no ranking and no opinion on a lead, and you do not reword
+   one of these lines or write one of your own where the server returns none.
 2. **"Preliminary" is the server's word.** It means a figure behind the value waits for the RM's
    confirmation. Say it only where the brief says it. Do not explain it further and do not guess
    the final value.
@@ -139,7 +174,10 @@ what to do next.
 | `batch_not_found` | the id is not one the server knows: `batch_status` without an id answers for the latest run |
 | `no_batch` | no run since the last reset: start one only when the RM asks for it |
 | `operation_running` | a pull or a decision on a lead the run is processing: wait until `batch_status` shows the lead through |
+| `draft_under_way` | a memo for that lead is being drafted in the background: say so in one line and start no other draft. A question of yours that was open stays open |
+| `background_not_offered` | the server did not offer a background draft for that lead: go by the entry's mode |
 | `gmail_*` / `mailbox_unreadable` | the mailbox could not be read, so no run was started: tell the RM; the operator fixes it |
 | `process_mail`, `batch_status` or `pipeline_brief` is not a tool | the service is older than the plugin (it needs 0.9.0): tell the RM to contact the operator |
 | `batch_status` does not take `line_no`, or returns none | the service is before 0.10.0: pass the `done` count only and write the line each time `done` has changed |
 | a result with the brief carries no `next_line` | the server has no line for that state (a run that is going, a lead that could not be processed, a review with no entry in the queue, a mailbox that could not be read), or the service is before 0.12.0: add no line of your own |
+| `pipeline_brief` does not take `opening`, `check_in` or `written` | the service is before 0.14.0: "Morning brief" is then "Show my leads", and a "Check in" gets the closing line |

@@ -221,3 +221,12 @@ tells you to say is not meant by this and stays.
    skill has pasted a brief, the reply ends as that skill's step 3 says under "The closing line" (the
    server's line, or your one line when only declined entries are left), after a "Correction:" line
    if there is one.
+
+**A draft in the background**, for the pipeline skill. Pass the draft's id (`draft_id`) with
+`memo_parts` and `draft_memo`. Steps 1 and 2 hold, with one difference: keep no figure that
+`draft_memo` lists under `unsourced_figures`; the memo is on record only when that list is empty. If
+one cannot be resolved, if an input is missing, or if you cannot finish for any other reason, tell the
+server that the draft failed (`memo_draft_failed` with the `draft_id` and the reason) and stop.
+Wherever this skill says to tell the RM, in a background draft you tell the server instead and write
+nothing into the RM's chat. Step 3 is not written into the RM's chat either: the server tells the RM
+that the memo is ready. `draft_ended` means the draft is over (done, or ended by a reset): stop.

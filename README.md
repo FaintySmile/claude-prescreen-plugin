@@ -17,6 +17,7 @@ in the chat (in this stage nothing leaves the service); nothing is sent to credi
 | `skills/pre-screen` | The six steps in the chat and step R (the request to the borrower), one question at a time (the document questions with the review link to see the documents, then the figures with the review link, then the structure), and the rules (no figure without a source, decisions only on the RM's word, nothing recorded twice, nothing said beyond what the step calls for, a request only as the server words it) |
 | `skills/policy-fit` | Steps 4 and 5 as the server computes them: the numbers block pasted as returned (cash flow with sources, global cash flow, the policy table, the verdict, the method notes), then the structure line quoted as returned |
 | `skills/pipeline` | All leads at once (0.9.0): "Process the unread mail from my leads" starts the server's bulk run (`process_mail`), the server's progress line each time it has changed (0.10.0: also between two finished leads), its brief pasted as returned, then the queue of open decisions, one at a time, each handed to its step of the pre-screen skill; "Show my leads" reads the brief again (`pipeline_brief`). "Send them all" sends only texts that are on screen. A message is called what its kind says: a request, a reminder, a second request (0.13.0). Since 0.12.0 a reply that would end with no question ends with the server's closing line (`next_line`): after a brief the RM asked for, after a memo, and when the queue is empty |
+| `agents/memo-drafter.md` | The drafter of a background memo (0.14.0): it has the memo skill and eight tools, none of which records a decision or sends anything. The hook starts it when the server has started a draft; nobody else does |
 | `skills/prescreen-memo` | The nine-section memo, written from the short form of the fields (`get_operation` with `fields: "compact"`, 0.10.0; no shell command): fixed wording (including the RM's decisions and the ask), the closed lists of sections 7 and 8, the only two reasons to stop before drafting, `draft_memo` to Word and PDF, a four-item close (followed, in a chat that works from the queue, by the server's closing line) |
 | `tests/prescreen.test.tsx` | The guard's and `/reset-opportunities`' tests against a stand-in server (`claude plugin test`) |
 
@@ -24,7 +25,7 @@ Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunit
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
 `run_checks`, `quick_spread`, `policy_fit`, `memo_parts`, `review_link`, `credit_policy`, `draft_memo`,
 `borrower_request` and `send_borrower_request` (since 0.6.0), `process_mail`, `batch_status` and
-`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
+`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
 `workbench_view` (with `compact: true`: the steps, the stage and what waits), and for the review page and
 in-chat views `evidence_image` and `document_image`. Their shapes: `../microservice/docs/PLUGIN_CONTRACT.md`.
 
@@ -114,6 +115,37 @@ of day 1; where the service has stored neither, the first confirm plays both day
 The reminder, the second request and the sentence on the statement are the server's, offered in a sitting only; the
 model never says on its own that a borrower is late or that a statement is about to expire.
 
+### The proactive demo, day 1: the assistant speaks first (0.14.0)
+
+Change request of Dec 10, 2026, stage 1. `/reset-opportunities proactive-1 confirm` sets up Monday, December 7, 2026:
+Riverbend's two e-mails and Allegheny Sign's reply read before the RM came in, four requests on record, no mail
+waiting. Run the reset in one chat and open the day in a new one.
+
+| Step | The RM types | Claude answers with |
+|---|---|---|
+| 1 | nothing | The plugin submits "Morning brief" in the new chat: the greeting, the brief, and `Start with Riverbend Roofing Systems, Inc.: the full package is in and read. Say "Start".` |
+| 2 | "Start." … "Draft it." | Riverbend from its document questions to its memo, as on day 1. After each answer Claude stays on the lead in hand while it has an entry in the queue |
+| 3 | nothing | About 20 seconds later the plugin submits "Check in": one line, Falls City sent a reply |
+| 4 | "Go ahead." / "Approve the structure." | The run on one lead, the brief, Falls City's numbers and structure; then `I am drafting the memo for Falls City Catering Company, Inc. in the background.` and Allegheny Sign's second request |
+| 5 | "Send it." three times | The second request and two reminders, as on day 3 |
+| 6 | nothing | When the memo is ready: one line and its two links; with the queue empty, the closing summary |
+| 7 | "Show my leads." | The brief of the end of the day, and the summary again |
+
+**What the plugin submits.** Two prompts, "Morning brief" and "Check in", as the RM's own words would stand (no
+frame around them; the transcript still names the plugin as their sender). Only in the desktop app (the session has
+the surface `desktop`) and only in this sitting. "Morning brief": once, in a chat with no message in it, while the
+service says the opening was not given. "Check in": in the chat the opening was last given in, once for a notice,
+never while a reply is being written. A timer asks `GET /api/v1/proactive` every 4 seconds in the day's chat and
+every 20 elsewhere; under `claude -p` and in the terminal it asks nothing. There a person or a script types the two
+prompts and gets the same replies.
+
+**The memo in the background.** The server's queue says `mode: "background"`; `memo_parts` with `background: true`
+starts the draft on the server, and the hook starts the agent `prescreen:memo-drafter` in this chat. Its end makes no
+turn in the chat. If it stops without a memo, or cannot start, the hook tells the server at once and the RM gets the
+server's line; otherwise the server gives up after 10 minutes. A `claude -p` call that starts a draft ends when the
+draft has ended. The drafter uses the same tools as the memo in the chat: where a tool is still asked for, allow it
+before the day, or the drafter waits.
+
 "Next" holds in a chat where a brief was pasted, also after a brief the RM asked for with "Show my leads":
 it reads the queue again and takes its first entry the RM has not declined (after a closing line that names an
 entry, that one). Said while a question is open (it ends the last reply) it passes that entry over for this
@@ -191,6 +223,8 @@ owners with their shares and, while nothing has been pulled, asks one question: 
 pull the chat names the open checklist items and, when nothing waits for the RM, offers the request the server
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
+
+0.14.0 (Dec 11, 2026; change request of Dec 10, 2026, the proactive demo, stage 1; **needs the service at 0.14.0**, deployed first). (1) `/reset-opportunities proactive-1 [confirm]`, with texts of its own in the listing, the result and the note to the model; the command's description and hint, and the listing of the plain reset, name it. (2) The hook submits "Morning brief" and "Check in" by itself in the desktop app, in this sitting only; it puts the chat's id on the opening call. (3) A memo in the background: the hook starts the agent `memo-drafter` and tells the server when it stops short. (4) The pipeline skill: "Morning brief", "Start", the lead in hand, "Check in" and "Go ahead", the `memo` entry by its `mode`, the closing summary in the place of the closing line, two error rows. The lead in hand holds in every chat that works from the queue and changes no reply on the sheets of days 1 to 3. The pre-screen and memo skills say the same where they meet it. (5) The guard is unchanged. Needs Claude Code 2.1.287 or later, as the guard does; checked on 2.1.310 and 2.1.345. Against a service before 0.14.0 the command says that there is no such sitting, the timer finds nothing, and "Morning brief" is "Show my leads".
 
 0.13.0 (Dec 10, 2026; change request of Dec 10, 2026, stage 3, day 3; **needs the service at 0.13.0**, deployed first). (1) `/reset-opportunities day-3 [confirm]`: the sitting that starts where day 2 ends, with one reply waiting. The listing gives the service's words (`sets_up`); the result reads "5 leads at the end of day 2, 1 of them with mail waiting"; where a build plays two days (`start.plays`) the texts name both. The command's description and hint, and the listing of the plain reset, name `day-3`. (2) The pipeline skill calls a message of the queue what its `kind` says: a request, a reminder, a second request. (3) Step R of the pre-screen skill says when the service offers a reminder and a second request, and that the model never says on its own that a borrower is late or a statement about to expire. (4) The closing line: while a row reads "Mail waiting", the result's line is pasted whatever the queue holds; "Next" after it takes the queue's first entry the RM has not declined. The guard is unchanged: it checks a reminder and a second request against the offered text as it does a request. Against a service before 0.13.0 the command says that `day-3` is not set up there, and no reminder or second request is offered.
 

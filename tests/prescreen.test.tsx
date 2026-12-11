@@ -1,7 +1,7 @@
 import type { On } from 'claude-code'
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
-import { resetCommand } from '../hooks/prescreen'
+import { DRAFTER, resetCommand } from '../hooks/prescreen'
 
 // A stand-in for the pre-screen server: the hooks below answer `$.mcp.call` the way /mcp would, with the
 // compact workbench of the Riverbend deal at the RM's checkpoint (two document questions, six PFS figures).
@@ -62,13 +62,13 @@ const TOOLS = ['workbench_view', 'opportunity_status', 'record_decision', 'revie
 const OPTIONS = { options: { service_url: 'http://127.0.0.1:8765', api_token: 'test-token', rm_name: 'Elena Brooks' } }
 const DECIDE = 'mcp__plugin_prescreen_prescreen__record_decision'
 
-function server(on: On, d: Deal, calls: Call[], ran: Record<string, unknown>[]) {
+function server(on: On, d: Deal, calls: Call[], ran: Record<string, unknown>[], answer: (e: Record<string, unknown>) => object = () => ({ result: {} })) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.list', () => ({ value: d.noWorkbench ? TOOLS.filter(t => !t.name.endsWith('workbench_view')) : TOOLS }))
   // what reached the server after the guard
   on('tool.call', (_, e) => {
     ran.push(e as unknown as Record<string, unknown>)
-    return { result: {} }
+    return answer(e as unknown as Record<string, unknown>) as { result: unknown }
   })
   on('mcp.call', (_, e) => {
     calls.push(e as Call)
@@ -289,7 +289,7 @@ test('/reset-opportunities: bare it lists what goes; with confirm the service re
   const preview = await $.command.run({ command: 'reset-opportunities' })
   expect(preview.text).toContain('This resets every opportunity on the pre-screen service (2)')
   expect(preview.text).toContain('Riverbend Roofing & Exteriors LLC (opp-riverbend-2026-001), now "memo drafted"')
-  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead. A sitting of the demo story instead: /reset-opportunities day-1, /reset-opportunities day-2 or /reset-opportunities day-3.')
+  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead. A sitting of the demo story instead: /reset-opportunities day-1, /reset-opportunities day-2, /reset-opportunities day-3 or /reset-opportunities proactive-1.')
   expect(fetched.map(f => `${f.method} ${f.url}`)).toEqual(['GET http://127.0.0.1:8765/api/v1/opportunities'])
 
   const done = await $.command.run({ command: 'reset-opportunities', args: 'confirm' })
@@ -559,4 +559,157 @@ test('process_mail runs under the RM who gave the command, whatever the model ty
   await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__pipeline_brief' })
   expect(ran.length).toBe(3)
   expect(calls.length).toBe(0)
+})
+
+// ------------------------------------------------------------------ the proactive demo (Dec 10, 2026, stage 1)
+
+const SETS_UP = 'The five leads are set to the start of the proactive day. Riverbend\'s two e-mails and Allegheny Sign\'s reply are collected and read, with no decision recorded.'
+
+test('/reset-opportunities proactive-1: its own words in the listing, the result and the note', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  let start: Record<string, unknown> = { after: 'day-1', plays: ['proactive-1'], estimate_minutes: 3, state: 'stored', how: 'replayed' }
+  let answer: { status: number; body: unknown } = { status: 200, body: { ...SAT2, sitting: { name: 'proactive-1', date: '2026-12-07' }, mail_waiting: 0, start,
+    opportunities: SAT2.opportunities.map(o => ({ ...o, mail_placed: 0, mail_kind: null })) } }
+  const listing = () => ({ ...SITTINGS, sittings: [...SITTINGS.sittings, { name: 'proactive-1', in_force: true, date: '2026-12-07', weekday: 'Monday', title: 'The proactive day', leads: [ID], sets_up: SETS_UP, mail_waiting: 0, proactive: true, start }] })
+  restService(on, fetched, f => (f.method === 'GET' ? { status: 200, body: listing() } : answer))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const run = (args: string) => $.command.run({ command: 'reset-opportunities', args })
+
+  const preview = await run('proactive-1')
+  expect(preview.text).toContain('This sets up the sitting proactive-1 for every RM: Monday, December 7, 2026 becomes the service\'s today')
+  expect(preview.text).toContain(SETS_UP)
+  expect(preview.text).not.toContain('by script')
+  const done = await run('proactive-1 confirm')
+  expect(done.text.split('\n')[0]).toBe('Reset by Elena Brooks to the sitting proactive-1, Monday, December 7, 2026: 5 leads, 2 of them read this morning, none with mail waiting.')
+  expect(done.text).not.toContain('mailbox')
+  expect(done.context?.[0]).toBe('The RM ran /reset-opportunities proactive-1: the pre-screen service is at the start of the sitting proactive-1, and its today is Monday, December 7, 2026. Two leads were read this morning, four requests are on record, and no lead has mail waiting. Everything earlier in this conversation about any lead (documents, checks, decisions, figures, requests, the memo) no longer holds. Use the service\'s date as today, not the date you know from elsewhere. Read the leads again before saying anything about them.')
+  expect(fetched.at(-1)!.body).toEqual({ actor: 'Elena Brooks', sitting: 'proactive-1' })
+
+  // where the start is not stored yet: what the first confirm does, and how long it takes
+  start = { after: 'day-1', plays: ['day-1', 'proactive-1'], estimate_minutes: 9, state: 'missing', would: 'replay' }
+  expect((await run('proactive-1')).text).toContain('The start of proactive-1 is not stored on this service yet. The first confirm builds it and resets nothing: the service plays day 1 and the early run of the day by script, about 9 minutes, and until it is stored no lead can be worked on.')
+  answer = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'proactive-1', date: '2026-12-07' }, preparing: { ...start, state: 'preparing', step: 'day-1: the reset' } } }
+  expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset yet. The start of proactive-1 is not stored on this service, so the service is building it now: it plays day 1 and the early run of the day by script, about 9 minutes in all')
+})
+
+type Now = { surfaces: string[]; messages: unknown[]; id: string; status: { status: number; body: unknown } }
+
+// the session as a host runs it (the desktop app, `claude -p`), its timer moved by the test
+async function hosted($: any, on: any, now: Now, said: string[], fetched: Fetch[]) {
+  const clock = mock.clock(on)
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('session.surfaces', () => ({ value: now.surfaces }))
+  on('session.messages', () => ({ value: now.messages }))
+  on('session.id', () => ({ value: now.id }))
+  on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
+  on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
+  on('prompt.submit', (_: unknown, e: any) => {
+    said.push(e.text)
+    return { text: e.text }
+  })
+  restService(on, fetched, () => now.status)
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  return (seconds: number) => clock.advance(seconds * 1000)
+}
+const GIVEN = (opening: unknown, notices: string[] = []) => ({ status: 200, body: { active: true, sitting: 'proactive-1', opening, notices: notices.map(id => ({ id, kind: 'arrival' })) } })
+const NOT_YET = GIVEN({ given: false, chat: null })
+
+test('the opening: submitted once, in a new chat of the desktop app, in this sitting only', OPTIONS, async ($, on) => {
+  const now: Now = { surfaces: [], messages: [], id: 'chat-1', status: NOT_YET }
+  const said: string[] = []
+  const fetched: Fetch[] = []
+  const pass = await hosted($, on, now, said, fetched)
+
+  // `claude -p` draws nowhere: nothing is submitted and the service is not even asked
+  await pass(30)
+  now.surfaces = ['terminal']
+  await pass(30)
+  expect(fetched.length).toBe(0)
+  now.surfaces = ['desktop']
+  // another sitting or the plain reset; an older service; one in trouble; an opening given in another chat
+  for (const status of [{ status: 200, body: { active: false } }, { status: 404, body: { detail: 'Not Found' } }, { status: 500, body: {} }, GIVEN({ given: true, chat: 'another' }, ['ntc_1'])]) {
+    now.status = status
+    await pass(30)
+  }
+  // a chat with a message in it: a resumed or a forked one
+  now.status = NOT_YET
+  now.messages = [{ role: 'user', text: 'hello', toolUses: [] }]
+  await pass(30)
+  expect(said).toEqual([])
+  expect(fetched.length).toBeGreaterThan(4)
+
+  now.messages = []
+  await pass(60) // the model has not called the service yet: not a second time
+  expect(said).toEqual(['Morning brief'])
+  expect(fetched.every(f => f.method === 'GET' && f.url === 'http://127.0.0.1:8765/api/v1/proactive' && f.auth === 'Bearer test-token')).toBe(true)
+})
+
+test('the opening: nothing in a chat the RM has used, the chat of the reset included', OPTIONS, async ($, on) => {
+  const now: Now = { surfaces: [], messages: [], id: 'chat-1', status: NOT_YET }
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [])
+  await $.command.run({ command: 'reset-opportunities', args: 'proactive-1 confirm' })
+  now.surfaces = ['desktop']
+  await pass(60)
+  expect(said).toEqual([])
+})
+
+test('a notice: "Check in" once for each, in the day\'s chat only, never while a reply is written', OPTIONS, async ($, on) => {
+  const now: Now = { surfaces: ['desktop'], messages: [{ role: 'user', text: 'Morning brief', toolUses: [] }], id: 'chat-2', status: GIVEN({ given: true, chat: 'chat-1' }, ['ntc_1']) }
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [])
+  await pass(60) // another chat
+  now.id = 'chat-1'
+  await $.turn.start({ text: 'Next', turnId: 'turn-1' })
+  await pass(60) // a reply is being written
+  expect(said).toEqual([])
+  await $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: 'the second request', durationMs: 1 } as never)
+  await pass(60) // and once only, though it still waits
+  expect(said).toEqual(['Check in'])
+  now.status = GIVEN({ given: true, chat: 'chat-1' }, ['ntc_1', 'ntc_2'])
+  await pass(5)
+  expect(said).toEqual(['Check in', 'Check in'])
+})
+
+test('the opening call carries the chat it was given in, and the model cannot name another', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  on('session.id', () => ({ value: 'chat-1' }) as never)
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const BRIEF = 'mcp__plugin_prescreen_prescreen__pipeline_brief'
+  await $.tool.call({ tool: BRIEF, opening: true, chat: 'invented' })
+  expect(ran.at(-1)?.chat).toBe('chat-1')
+  await $.tool.call({ tool: BRIEF, chat: 'invented' })
+  expect(ran.at(-1)?.chat).toBeUndefined()
+  await $.tool.call({ tool: BRIEF, check_in: true })
+  expect(ran.at(-1)?.chat).toBeUndefined()
+})
+
+test('a background draft: the plugin starts the drafter, and where it cannot run the service hears it at once', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  const spawned: Record<string, unknown>[] = []
+  // the kit starts no agent (no agentId comes back), as where a host runs none; a started one was seen live
+  on('agent.spawn', (_, e) => {
+    spawned.push(e as unknown as Record<string, unknown>)
+    return { deny: 'no agents here' }
+  })
+  restService(on, fetched, () => ({ status: 200, body: {} }))
+  server(on, d, calls, ran, e => ({ result: {}, text: e.background === true ? JSON.stringify({ draft_id: 'draft_1', background_line: 'I am drafting' }) : '{}' }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const PARTS = 'mcp__plugin_prescreen_prescreen__memo_parts'
+  await $.tool.call({ tool: PARTS, opportunity_id: ID })
+  expect(spawned.length).toBe(0)
+
+  const r = await $.tool.call({ tool: PARTS, opportunity_id: ID, background: true })
+  expect(r.deny).toBeUndefined() // the chat goes on with the background line all the same
+  expect(spawned.length).toBe(1)
+  expect(spawned[0]?.subagent_type ?? spawned[0]?.subagentType).toBe(DRAFTER)
+  expect(String(spawned[0]?.prompt)).toContain(`"${ID}"`)
+  expect(String(spawned[0]?.prompt)).toContain('"draft_1"')
+  expect(fetched.length).toBe(1)
+  expect(`${fetched[0]!.method} ${fetched[0]!.url}`).toBe(`POST http://127.0.0.1:8765/api/v1/opportunities/${ID}/memo-drafts/draft_1/failed`)
+  expect(JSON.stringify(fetched[0]!.body)).toContain('could not be started')
 })
