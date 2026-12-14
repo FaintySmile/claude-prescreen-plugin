@@ -1,6 +1,6 @@
 ---
 name: pipeline
-description: Work on all of the RM's leads at once with the prescreen MCP tools - process the unread mail of every lead in one run (pull, IDP read, checks, numbers), show the progress, paste the server's brief, then take the RM through the open decisions one at a time; open the day with "Morning brief" and tell the RM what came up with "Check in". Use when the RM asks about several leads or all of them (e.g. "Process the unread mail from my leads", "Process what came in", "Show my leads", "What's new on my leads?", "What needs me today?", "Morning brief", "Check in").
+description: Work on all of the RM's leads at once with the prescreen MCP tools - process the unread mail of every lead in one run (pull, IDP read, checks, numbers), show the progress, paste the server's brief, then take the RM through the open decisions one at a time; open the day with "Morning brief" and tell the RM what came up with "Check in"; start the day's chat from another chat with "Open the day". Use when the RM asks about several leads or all of them (e.g. "Process the unread mail from my leads", "Process what came in", "Show my leads", "What's new on my leads?", "What needs me today?", "Morning brief", "Check in", "Open the day").
 ---
 
 # Pipeline playbook
@@ -20,6 +20,53 @@ do not apply there.
   happen at the steps of the pre-screen skill, on the RM's word. A memo in the background is not on
   your own: it is drafted on the RM's approval of the structure, when the server's entry says
   `background`.
+
+## Open the day
+
+"Open the day" or "Open the day: \<date\>". The plugin sends it in the chat where the RM has just
+reset a sitting, and the RM may type it. The RM asked for it by running the reset: do not ask
+first.
+
+Start a new chat with the app's tool that starts a session. In the Claude desktop app it is
+`start_session`; if it is not loaded yet, load it first. A subagent is not a chat: never use a
+tool that starts an agent for this. Call it with:
+
+- `initiation`: `user_asked` (never `offer`)
+- `context`: `fresh`
+- `use_worktree`: `false`
+- `title`: the date after the colon, as written; with no date, `Morning brief`
+- `prompt`: `Morning brief`
+- `background`: This chat is the RM's working day on the pre-screen service. Answer the task as the pipeline skill says for "Morning brief", and write nothing about this note.
+
+The prompt is those two words and nothing else, and the background is that text and nothing
+else. Write nothing before the call or between two calls, no title and no word on what the new chat
+will do: the one line below is the whole reply.
+
+If the chat started, write one line and stop: `The day's chat is open: <date>.` With no date:
+`The day's chat is open.`
+
+If the app refuses that call, whatever its words, make the same call once more with
+`initiation`: `own_initiative`. It shows a card. Then write one line and stop:
+`Press the card to open the day's chat: <date>.` With no date:
+`Press the card to open the day's chat.` If the RM then answers in words and does not press,
+start the chat as the tool says for a card and write the line "The day's chat is open".
+
+In this chat read no lead, call no tool of the pre-screen server and paste no brief: the opening
+is written in the new chat. This holds right after a reset too: the reset's note says to read the
+leads again before saying anything about them, and here you say nothing about them.
+
+When the app later tells you that the day's chat has ended a turn, write only:
+`The morning brief is in the day's chat.` When it tells you so again, write only:
+`The day goes on in the day's chat.` Read nothing for it and add nothing about the leads.
+If it tells you that the chat did not start, write the last line of this block.
+
+If your tool list has no tool that starts a chat, write only:
+`Open a new chat and type "Morning brief".`
+
+If the app refuses the card too, write only:
+`I could not open the day's chat. Open a new chat and type "Morning brief".`
+
+A question of yours that was open before "Open the day" stays open.
 
 ## 1. Process the mail
 

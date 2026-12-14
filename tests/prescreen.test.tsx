@@ -594,7 +594,7 @@ test('/reset-opportunities proactive-1: its own words in the listing, the result
   expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset yet. The start of proactive-1 is not stored on this service, so the service is building it now: it plays day 1 and the early run of the day by script, about 9 minutes in all')
 })
 
-type Now = { surfaces: string[]; messages: unknown[]; id: string; status: { status: number; body: unknown }; result?: unknown }
+type Now = { surfaces: string[]; messages: unknown[]; id: string; status: { status: number; body: unknown }; result?: unknown; rest?: (f: Fetch) => { status: number; body: unknown }; terminal?: boolean; notes?: string[] }
 
 // what the engine's environment says of its host: the desktop app, on screen or not; `claude -p`
 const APP = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' }
@@ -614,54 +614,94 @@ async function hosted($: any, on: any, now: Now, said: string[], fetched: Fetch[
   on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
   on('prompt.submit', (_: unknown, e: any) => {
     said.push(e.text)
+    now.notes?.push(...(e.context ?? []))
     return { text: e.text }
   })
-  restService(on, fetched, () => now.status)
-  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  // the timer's read, and where a test gives one, the routes of the reset
+  restService(on, fetched, f => (f.url.endsWith('/api/v1/proactive') || !now.rest ? now.status : now.rest(f)))
+  await $.session.start({ cwd: '/', surface: now.terminal ? 'terminal' : null, isInteractive: now.terminal === true })
   return (seconds: number) => clock.advance(seconds * 1000)
 }
 const GIVEN = (opening: unknown, notices: string[] = [], idle?: number) => ({ status: 200, body: { active: true, sitting: 'proactive-1', opening, notices: notices.map(id => ({ id, kind: 'arrival' })), ...(idle === undefined ? {} : { idle_seconds: idle }) } })
 const NOT_YET = GIVEN({ given: false, chat: null })
 
-test('the opening: submitted once, in a new chat of the desktop app, in this sitting only', OPTIONS, async ($, on) => {
-  const now: Now = { surfaces: [], messages: [], id: 'chat-1', status: NOT_YET }
+test('[Dec 11, part 2] the hook submits "Morning brief" in no chat', OPTIONS, async ($, on) => {
+  // a new chat of the desktop app, on screen, nothing typed in it, the opening not given: what 0.14.0 opened
+  const now: Now = { surfaces: ['desktop'], messages: [], id: 'chat-1', status: NOT_YET }
   const said: string[] = []
   const fetched: Fetch[] = []
-  const pass = await hosted($, on, now, said, fetched)
-
-  // `claude -p` draws nowhere: nothing is submitted and the service is not even asked
-  await pass(30)
-  now.surfaces = ['terminal']
-  await pass(30)
-  expect(fetched.length).toBe(0)
-  now.surfaces = ['desktop']
-  // another sitting or the plain reset; an older service; one in trouble; an opening given in another chat
-  for (const status of [{ status: 200, body: { active: false } }, { status: 404, body: { detail: 'Not Found' } }, { status: 500, body: {} }, GIVEN({ given: true, chat: 'another' }, ['ntc_1'])]) {
-    now.status = status
-    await pass(30)
-  }
-  // a chat with a message in it: a resumed or a forked one
-  now.status = NOT_YET
-  now.messages = [{ role: 'user', text: 'hello', toolUses: [] }]
-  await pass(30)
+  const pass = await hosted($, on, now, said, fetched, APP)
+  await pass(120)
+  // a chat that another chat has just started: its task is on its way, and no second opening comes beside it
+  now.surfaces = []
+  await pass(60)
+  await $.turn.start({ text: 'Morning brief', turnId: 'task' })
+  await pass(60)
+  await $.turn.complete({ turnId: 'task', reason: 'answer', answer: 'Good morning, Elena.', durationMs: 1 } as never)
+  now.status = GIVEN({ given: true, chat: 'chat-1' })
+  await pass(120)
   expect(said).toEqual([])
-  expect(fetched.length).toBeGreaterThan(4)
-
-  now.messages = []
-  await pass(60) // the model has not called the service yet: not a second time
-  expect(said).toEqual(['Morning brief'])
+  expect(fetched.length).toBeGreaterThan(4) // the timer runs all the same: this chat may become the day's chat
   expect(fetched.every(f => f.method === 'GET' && f.url === 'http://127.0.0.1:8765/api/v1/proactive' && f.auth === 'Bearer test-token')).toBe(true)
 })
 
-test('the opening: nothing in a chat the RM has used, the chat of the reset included', OPTIONS, async ($, on) => {
-  const now: Now = { surfaces: [], messages: [], id: 'chat-1', status: NOT_YET }
+// the service's side of a reset, for the chat of the reset
+const PROACTIVE = { name: 'proactive-1', in_force: true, date: '2026-12-07', weekday: 'Monday', title: 'The proactive day', leads: [ID], sets_up: SETS_UP, mail_waiting: 0, proactive: true, start: { after: 'day-1', plays: ['proactive-1'], estimate_minutes: 3, state: 'stored', how: 'replayed' } }
+const RESET_DONE = { status: 200, body: { ...SAT2, sitting: { name: 'proactive-1', date: '2026-12-07' }, mail_waiting: 0, opportunities: SAT2.opportunities.map(o => ({ ...o, mail_placed: 0, mail_kind: null })) } }
+const OPEN = 'Open the day: Monday, December 7, 2026'
+// the reset's routes: the listing of the sittings and of the leads, and what the reset itself answers
+const resets = (answer: { status: number; body: unknown }) => (f: Fetch) =>
+  f.method === 'POST' ? answer : f.url.endsWith('/sittings') ? { status: 200, body: { ...SITTINGS, sittings: [...SITTINGS.sittings, PROACTIVE] } } : { status: 200, body: LIST }
+
+test('[Dec 11, part 1] the reset of proactive-1 is done: "Open the day: <date>" once, in the chat of the reset, and no other reset opens a day', OPTIONS, async ($, on) => {
+  const now: Now = { surfaces: ['desktop'], messages: [], id: 'chat-a', status: NOT_YET, rest: resets(RESET_DONE), notes: [] }
   const said: string[] = []
-  const pass = await hosted($, on, now, said, [])
-  await $.command.run({ command: 'reset-opportunities', args: 'proactive-1 confirm' })
-  now.surfaces = ['desktop']
+  const pass = await hosted($, on, now, said, [], APP)
+  const run = (args: string) => $.command.run({ command: 'reset-opportunities', args })
+
+  // the listing; a confirm that only starts the build; a refusal; another sitting; the plain reset
+  await run('proactive-1')
+  now.rest = resets({ status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'proactive-1', date: '2026-12-07' }, preparing: { ...PROACTIVE.start, state: 'preparing', step: 'the reset' } } })
+  expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset yet')
+  now.rest = resets({ status: 409, body: { error: { code: 'operation_running', message: 'busy', opportunities: { [ID]: {} } } } })
+  expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset')
+  now.rest = resets({ status: 200, body: SAT2 })
+  expect((await run('day-2 confirm')).text).toContain('Reset by Elena Brooks to the sitting day-2')
+  now.rest = resets({ status: 200, body: DONE })
+  expect((await run('confirm')).text).toContain('Reset by Elena Brooks: all 2 opportunities')
   await pass(60)
   expect(said).toEqual([])
+
+  // the reset that resets: the result as before, and under it the plugin's prompt, with the date of the result
+  now.rest = resets(RESET_DONE)
+  const done = await run('proactive-1 confirm')
+  expect(done.text!.split('\n')[0]).toBe('Reset by Elena Brooks to the sitting proactive-1, Monday, December 7, 2026: 5 leads, 2 of them read this morning, none with mail waiting.')
+  expect(done.context?.[0]).toContain('Read the leads again before saying anything about them.') // the note stays as it is
+  await pass(120)
+  expect(said).toEqual([OPEN]) // once, and no "Morning brief" and no "Check in" in the chat of the reset
+  expect(now.notes).toEqual([]) // the prompt stands bare, as the RM's own words would
+
+  // a reset confirmed twice: a second prompt, so a second card; the RM presses the later one
+  await run('proactive-1 confirm')
+  await pass(5)
+  expect(said).toEqual([OPEN, OPEN])
 })
+
+for (const [where, env, terminal] of [
+  ['`claude -p`', HEADLESS, false],
+  ['a script that sets PRESCREEN_PROMPTS=off', { ...APP, PRESCREEN_PROMPTS: 'off' }, false],
+  ['the terminal, also one opened from a shell of the app', APP, true],
+] as const) {
+  test(`[Dec 11, part 1] ${where}: the reset's result and no further turn`, OPTIONS, async ($, on) => {
+    const now: Now = { surfaces: terminal ? ['terminal'] : [], messages: [], id: 'chat-a', status: NOT_YET, rest: resets(RESET_DONE), terminal }
+    const said: string[] = []
+    const pass = await hosted($, on, now, said, [], env)
+    const done = await $.command.run({ command: 'reset-opportunities', args: 'proactive-1 confirm' })
+    expect(done.text).toContain('Reset by Elena Brooks to the sitting proactive-1')
+    await pass(60)
+    expect(said).toEqual([])
+  })
+}
 
 test('a notice: "Check in" once for each, in the day\'s chat only, never while a reply is written', OPTIONS, async ($, on) => {
   const now: Now = { surfaces: ['desktop'], messages: [{ role: 'user', text: 'Morning brief', toolUses: [] }], id: 'chat-2', status: GIVEN({ given: true, chat: 'chat-1' }, ['ntc_1']) }
@@ -741,24 +781,19 @@ async function turn($: any, text: string, answer: string) {
   await $.turn.complete({ turnId, reason: 'answer', answer, durationMs: 1 } as never)
 }
 
-test('[part 1] "Check in" reaches the day\'s chat when it is not on screen; the opening still waits for the screen', OPTIONS, async ($, on) => {
-  const now: Now = { ...day(), messages: [], status: NOT_YET }
+test('[part 1] "Check in" reaches the day\'s chat when it is not on screen, also one that was never shown', OPTIONS, async ($, on) => {
+  // a chat started from the card of the chat of the reset: its task gave the opening, and nobody has opened it
+  const now: Now = { ...day(), status: GIVEN(DAY, ['ntc_1']) }
   const said: string[] = []
   const pass = await hosted($, on, now, said, [], APP)
-  await pass(30) // a new chat of the app that is not shown: no opening there
-  expect(said).toEqual([])
-  now.surfaces = ['desktop']
-  await pass(5)
-  expect(said).toEqual(['Morning brief'])
-  // the day's chat, left for another chat: the notice comes all the same, once
-  now.surfaces = []
-  now.messages = [{ role: 'user', text: 'Morning brief', toolUses: [] }]
-  now.status = GIVEN(DAY, ['ntc_1'])
   await pass(10)
-  expect(said).toEqual(['Morning brief', 'Check in'])
-  now.surfaces = ['desktop'] // shown again: nothing more
+  expect(said).toEqual(['Check in'])
+  now.surfaces = ['desktop'] // shown: nothing more
   await pass(60)
-  expect(said).toEqual(['Morning brief', 'Check in'])
+  now.surfaces = [] // and left again
+  now.status = GIVEN(DAY, ['ntc_1', 'ntc_2'])
+  await pass(10)
+  expect(said).toEqual(['Check in', 'Check in'])
 })
 
 for (const [where, env] of [

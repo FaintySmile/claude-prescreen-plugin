@@ -257,7 +257,7 @@ day 2: the end of day 1, with two replies waiting in the mailbox. And `/reset-op
 and `/reset-opportunities day-3 confirm` set them to the start of day 3: the end of day 2, with
 one reply waiting in the mailbox. And `/reset-opportunities proactive-1` and
 `/reset-opportunities proactive-1 confirm` set them to the start of the proactive day: Monday,
-December 7, 2026, with two leads read before the RM came in and no mail waiting. Plain `/reset-opportunities`
+December 7, 2026, with two leads read before the RM came in and no mail waiting. In the desktop app the chat of that confirm then shows a card that opens the day's chat ("Open the day"). Plain `/reset-opportunities`
 resets the three leads of the per-lead runs, as before. When the RM asks to reset, give the
 commands with what each does, and do not choose for the RM.
 After a note that the RM ran it, everything earlier in the chat about any lead no longer holds: read the

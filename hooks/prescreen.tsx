@@ -29,8 +29,11 @@
 // - `process_mail` (the bulk run, Dec 6, 2026) carries the RM who gave the command: the configured name.
 //
 // - The assistant speaks first, in the sitting `proactive-1` and in the desktop app only (the block "the assistant
-//   speaks first" below): the plugin submits "Morning brief" once in a new chat, and "Check in" in the day's chat
-//   when the service has a notice. In any host it runs the drafter of a background memo, as an agent of the chat.
+//   speaks first" below): the plugin submits "Open the day: <date>" in the chat of the reset, once the reset of that
+//   sitting is done, and "Check in" in the day's chat when the service has a notice. It submits "Morning brief" in
+//   no chat (taken back on Dec 11, 2026: the app starts a chat's engine with its first message, so a chat nobody
+//   has typed in has no plugin running in it): the chat of the reset starts the day's chat with that task, on one
+//   press of the RM. In any host it runs the drafter of a background memo, as an agent of the chat.
 //   Since Dec 13, 2026 (when a notice reaches the RM): "Check in" also reaches a day's chat that is not on screen;
 //   it waits while a question of the assistant is open, until the RM has typed nothing for `idle_seconds`; and the
 //   drafter's report is taken before it reaches the chat, so its end starts no reply.
@@ -159,7 +162,15 @@ const address = (v: unknown): string => {
 
 // ------------------------------------------------------------------ the assistant speaks first (Dec 10, 2026)
 
-const OPENING = 'Morning brief'
+// after the reset of a sitting where the assistant speaks first, in the chat of the reset: the pipeline skill starts
+// the day's chat on it (its block "Open the day"). The date is the sitting's, as the reset's result gives it
+// The app starts a chat by itself only on the user's own typed words: for this prompt of the plugin it refuses the
+// skill's first call and accepts the card, whatever `consent` says (seen Dec 11, 2026 on 2.1.345). The model cannot
+// tell the plugin's prompt from the RM's typing, and the plugin cannot tell it either: a note beside the prompt
+// would have to be attached at `prompt.submit`, and the engine does not raise that event to the plugin whose code
+// submitted the prompt ("re-entry", seen Dec 14, 2026 on 2.1.345). So the chat of the reset shows one refused call
+// before the card, as the request says it may.
+const OPEN_THE_DAY = 'Open the day'
 const CHECK_IN = 'Check in'
 // "Check in" as a person may type it: with or without a full stop, in any case of letters
 const IS_CHECK_IN = /^\s*check in\.?\s*$/i
@@ -174,20 +185,20 @@ export const DRAFTER = 'prescreen:memo-drafter'
 const DESKTOP_APP = 'claude-desktop'
 // how long the plugin waits for the RM's answer to an open question, where the service names no `idle_seconds`
 const IDLE_SECONDS = 60
-// how often the timer looks: in the day's chat; where the session draws nowhere yet (no request is made then); in
-// any other chat, which can only become the day's chat by an opening
+// how often the timer looks: in the day's chat; in a host where the plugin submits nothing (no request is made
+// then); in any other chat, which can only become the day's chat by an opening
 const WATCH_MS = 4000
+const OPEN_AFTER_MS = 300 // "Open the day" after the reset command has ended, where it cannot be queued from its hook
 const UNSEEN_MS = 2000
 const ELSEWHERE_MS = 20000
 
 type Draft = { opportunity: string; id: string }
 type Chat = {
-  used: boolean // something was said or run in it: it is not a new chat any more
+  terminal: boolean // a person is at the engine's own prompt (the REPL): nothing is ever submitted there
   writing: boolean // a reply of the main conversation is being written
-  opened: boolean // the plugin has submitted the opening here
   told: Set<string> // the notices the plugin has submitted a "Check in" for
   drafts: Map<string, Draft> // the drafters this chat runs, by the agent's id
-  host?: 'app' | 'other' // where the engine runs, read once (the environment does not change)
+  host?: 'app' | 'other' | 'silent' // what the engine's environment says, read once (it does not change)
   // when a notice may speak (Dec 13, 2026, part 3): only at a break
   lines: Set<string> // the service's lines after which nothing is asked, as the results in this chat gave them
   reports: Set<string> // prompts that are an agent's or a task's report, not a line of the RM
@@ -196,7 +207,7 @@ type Chat = {
   repliedAt: number // when the last reply in this chat ended (ms since the epoch); 0: none yet
 }
 const newChat = (): Chat => ({
-  used: false, writing: false, opened: false, told: new Set(), drafts: new Map(),
+  terminal: false, writing: false, told: new Set(), drafts: new Map(),
   lines: new Set(), reports: new Set(), rmTurn: false, question: false, repliedAt: 0,
 })
 
@@ -236,14 +247,18 @@ async function replyEnd($: Engine, answer: unknown): Promise<string> {
   return ''
 }
 
-// Whether this engine runs in the desktop app, on screen or not, and may speak by itself
+// Whether this engine runs a chat of the desktop app, on screen or not, and the plugin may speak by itself in it:
+// the one test for both of its prompts. Never at the engine's own prompt (a `claude` typed in a shell of the app
+// inherits the app's entrypoint), and never where a script said so.
 async function inApp($: Engine, chat: Chat): Promise<boolean> {
+  if (chat.terminal) return false
   if (chat.host === undefined) {
     const off = String((await $.env.get('PRESCREEN_PROMPTS').catch(() => undefined)) ?? '').trim().toLowerCase() === 'off'
     const entry = off ? '' : await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined)
-    chat.host = entry === DESKTOP_APP ? 'app' : 'other'
+    chat.host = off ? 'silent' : entry === DESKTOP_APP ? 'app' : 'other'
   }
-  return chat.host === 'app'
+  if (chat.host === 'silent') return false
+  return chat.host === 'app' || (await $.session.surfaces()).includes('desktop') // a host that shows the app's surface
 }
 
 const drafterPrompt = (d: Draft): string =>
@@ -251,24 +266,15 @@ const drafterPrompt = (d: Draft): string =>
 
 // One look. What it finds decides the one prompt it may submit, and when to look again (ms). The read marks nothing.
 async function look($: Engine, options: PluginOptions, chat: Chat): Promise<number> {
-  // the opening is for a chat the RM has on screen: the app attaches its surface while it shows the chat. A notice
-  // reaches the day's chat on screen or not (Dec 13, 2026, part 1). `claude -p` and the terminal are neither, and
-  // there nothing is submitted and the service is not asked
-  const shown = (await $.session.surfaces()).includes('desktop')
-  if (!shown && !(await inApp($, chat))) return UNSEEN_MS
+  // a notice reaches the day's chat on screen or not (Dec 13, 2026, part 1). Under `claude -p` nothing is
+  // submitted and the service is not asked
+  if (!(await inApp($, chat))) return UNSEEN_MS
   if (chat.writing) return UNSEEN_MS
   const r = await service($, options, 'GET', '/api/v1/proactive')
   const now: Json = r.status === 200 && r.body ? r.body : {}
-  if (now.active !== true) return ELSEWHERE_MS
-  if (now.opening?.given !== true) {
-    // a new chat: nothing was run in it here, and it holds no message (a resumed or forked one does)
-    if (chat.used || chat.opened || (await $.session.messages()).length) return ELSEWHERE_MS
-    if (!shown) return UNSEEN_MS // not on screen yet
-    if (chat.used || chat.writing) return UNSEEN_MS // the RM was faster
-    chat.opened = true
-    void $.prompt.submit({ text: OPENING, asUser: true }).catch(() => undefined)
-    return WATCH_MS
-  }
+  // the day's chat is the chat the opening was last given in. The plugin gives no opening itself (Dec 11, 2026,
+  // part 2): "Morning brief" is the task the day's chat was started with, or what the RM typed
+  if (now.active !== true || now.opening?.given !== true) return ELSEWHERE_MS
   if (now.opening.chat !== (await $.session.id())) return ELSEWHERE_MS
   const fresh = (Array.isArray(now.notices) ? now.notices : []).map((n: Json) => String(n.id)).filter((id: string) => !chat.told.has(id))
   if (!fresh.length || chat.writing) return WATCH_MS
@@ -425,7 +431,8 @@ const sittingLines = (sittings: Json[]): string[] =>
   sittings.map(s => `- ${String(s.name)}: ${dayText(s.date)}${s.title ? `, ${String(s.title)}` : ''}${s.in_force ? '' : ' (not set up on this service yet)'}`)
 
 // /reset-opportunities <sitting> [confirm] (Dec 6, 2026): a sitting of the demo story
-async function sittingCommand($: Engine, options: PluginOptions, rm: string, words: string[]): Promise<CommandRunResult> {
+// `opened`: told the day (its date text) when the reset of a sitting where the assistant speaks first is done
+async function sittingCommand($: Engine, options: PluginOptions, rm: string, words: string[], opened: (day: string) => void): Promise<CommandRunResult> {
   const name = words[0] ?? ''
   const confirm = words.length === 2 && words[1] === 'confirm'
   let list: Reply
@@ -504,6 +511,7 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
     `- ${String(o.borrower)}${o.mail_placed ? (o.mail_kind === 'reply' ? ': its reply is in the mailbox' : ': its first mail is in the mailbox') : ''}`
   if (found.proactive) {
     // the proactive day: no mail waits, and two leads were read before the RM came in
+    opened(day)
     return {
       text: [
         `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: ${done.length} leads, 2 of them read this morning, none with mail waiting.`,
@@ -543,7 +551,7 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
   }
 }
 
-export async function resetCommand($: Engine, e: CommandRunInput, options: PluginOptions, rm: string): Promise<CommandRunResult> {
+export async function resetCommand($: Engine, e: CommandRunInput, options: PluginOptions, rm: string, opened: (day: string) => void = () => undefined): Promise<CommandRunResult> {
   // the engine stamps every run's origin; the test kit's $.command.run leaves it out
   const origin = (e as Partial<CommandRunInput>).origin?.kind
   if (origin !== undefined && !PERSON.has(origin)) {
@@ -552,7 +560,7 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
   // bare: the listing; "confirm": every lead, the real date; "<sitting> [confirm]": a sitting (Dec 6, 2026)
   const words = String(e.args ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (words.length && !(words.length === 1 && words[0] === 'confirm')) {
-    return sittingCommand($, options, rm, words)
+    return sittingCommand($, options, rm, words, opened)
   }
   if (!words.length) {
     let list: Reply
@@ -615,13 +623,29 @@ export const register: Register = (on, options) => {
       argumentHint: '[day-1|day-2|day-3|proactive-1] [confirm]',
     })
     // the terminal has a person at its prompt and no timer; the desktop app runs the engine as a host does
-    if (!e.isInteractive) watch($, options, chat, UNSEEN_MS)
+    chat.terminal = e.isInteractive === true
+    if (!chat.terminal) watch($, options, chat, UNSEEN_MS)
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: RESET }, ($, e) => {
-    chat.used = true // the chat of the reset is not the day's chat
-    return resetCommand($, e, options, rm)
+  on('command.run', { command: RESET }, async ($, e) => {
+    let day = ''
+    const result = await resetCommand($, e, options, rm, d => {
+      day = d
+    })
+    // The reset of the proactive sitting is done: in the desktop app this chat, the chat of the reset, opens the
+    // day's chat (Dec 11, 2026, part 1). The prompt stands under the reset's result, as the RM's own words would;
+    // it is not awaited, since it waits for this command to end. Not after a listing, a build, a refusal, another
+    // sitting or the plain reset; not in the terminal or under `claude -p`.
+    if (day && (await inApp($, chat).catch(() => false))) {
+      const text = `${OPEN_THE_DAY}: ${day}`
+      // As the answer to the RM's typed command (`consent`) the engine queues it from here (seen in the app on
+      // 2.1.345, Dec 11, 2026). Where it does not take that (a command no person typed, the test kit), a prompt
+      // from this hook would wait on the command it is holding and is refused: then right after the command
+      const later = () => $.clock.after(OPEN_AFTER_MS, () => void $.prompt.submit({ text, asUser: true }).catch(() => undefined))
+      void $.prompt.submit({ text, asUser: true, consent: `Typed /${RESET} ${String(e.args ?? '').trim()}` }).catch(later)
+    }
+    return result
   })
 
   // a report of a task or an agent that enters as a prompt is not a line of the RM ("Check in" is known by its text
@@ -633,7 +657,7 @@ export const register: Register = (on, options) => {
 
   on('turn.start', ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
-    chat.used = chat.writing = true
+    chat.writing = true
     // a line of the RM: anything that starts a turn but a "Check in" (whoever sent it), a report (by where its
     // prompt came from, or by the engine's frame around it), or no text at all
     const text = String(e.text ?? '')
