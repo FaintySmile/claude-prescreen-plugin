@@ -38,6 +38,16 @@
 //   it waits while a question of the assistant is open, until the RM has typed nothing for `idle_seconds`; and the
 //   drafter's report is taken before it reaches the chat, so its end starts no reply.
 //
+// - The follow-ups of the proactive demo (Dec 13, 2026, stage 2): `record_call` and `reminder_rule` are recorded under
+//   the RM's configured name, as a decision is. The rule on reminders sends messages the RM has not read, so it is
+//   stored (`accept`) and ended (`withdraw`) only in a reply to a line of the RM: a turn that the plugin's own
+//   "Check in", a report of an agent or a task, or a prompt the engine stamps as another plugin's, a schedule's, a
+//   peer session's or a channel's started is refused before it reaches the server; any other turn passes. A line the app hands in
+//   from another chat as an ordinary turn of its host cannot be told from the RM's typing here: that stays with
+//   the model, which goes by the app's mark on it. A reminder under the rule is the service's send: once it is sent
+//   the service no longer offers it, so a send of it by the model is refused by the check on
+//   `send_borrower_request`, as before.
+//
 // A weaker model changes none of it.
 //
 // Requires Claude Code 2.1.345 or later (since plugin 0.15.0): `agent.report` is an event 2.1.310 does not know, and
@@ -47,7 +57,7 @@ import type { CommandRunInput, CommandRunResult, EngineInterface, PluginOptions,
 // the server's tools, under either name the session may list them by: the plugin's own server
 // (mcp__plugin_prescreen_prescreen__*) or one added with `claude mcp add prescreen`
 const TOOL = /^mcp__(?:plugin_prescreen_)?prescreen__([a-z_]+)$/
-const SETS_ACTOR = new Set(['record_decision', 'update_opportunity', 'draft_memo', 'review_link', 'send_borrower_request', 'process_mail'])
+const SETS_ACTOR = new Set(['record_decision', 'update_opportunity', 'draft_memo', 'review_link', 'send_borrower_request', 'process_mail', 'record_call', 'reminder_rule'])
 
 type Engine = EngineInterface
 type Json = Record<string, any>
@@ -202,13 +212,15 @@ type Chat = {
   // when a notice may speak (Dec 13, 2026, part 3): only at a break
   lines: Set<string> // the service's lines after which nothing is asked, as the results in this chat gave them
   reports: Set<string> // prompts that are an agent's or a task's report, not a line of the RM
+  foreign: Set<string> // prompts the engine stamped as not a person's: another plugin, a schedule, a peer session
+  notRm: boolean // the turn being written is known not to answer a line of the RM (the rule on reminders, stage 2)
   rmTurn: boolean // the reply being written answers a line of the RM
   question: boolean // a question of the assistant is open: its last reply to the RM ended with none of `lines`
   repliedAt: number // when the last reply in this chat ended (ms since the epoch); 0: none yet
 }
 const newChat = (): Chat => ({
   terminal: false, writing: false, told: new Set(), drafts: new Map(),
-  lines: new Set(), reports: new Set(), rmTurn: false, question: false, repliedAt: 0,
+  lines: new Set(), reports: new Set(), foreign: new Set(), notRm: false, rmTurn: false, question: false, repliedAt: 0,
 })
 
 // the last line of a text that says something, its blanks as one: what a reply ends with
@@ -343,6 +355,8 @@ export const RESET = 'reset-opportunities'
 // a person's own message: typed (composer), from the phone or web (bridge), the desktop app's or an SDK host's
 // turn (sdk), or one the engine could not stamp. Never another plugin, a schedule, a peer session or a relay.
 const PERSON = new Set(['composer', 'bridge', 'sdk', 'unclassified'])
+// the stamps that are known not to be a person's: what the rule on reminders is never stored or taken back on
+const NOT_A_PERSON = new Set(['plugin', 'scheduled-trigger', 'peer', 'channel'])
 
 type Reply = { status: number; body: Json | null }
 
@@ -651,7 +665,11 @@ export const register: Register = (on, options) => {
   // a report of a task or an agent that enters as a prompt is not a line of the RM ("Check in" is known by its text
   // at `turn.start`, whoever sent it: it arrives there bare, the plugin's own too, seen on 2.1.345)
   on('prompt.submit', ($, e, next) => {
-    if (e.origin?.kind === 'task-notification' || e.origin?.kind === 'observer') chat.reports.add(String(e.text))
+    const kind = e.origin?.kind
+    if (kind === 'task-notification' || kind === 'observer') chat.reports.add(String(e.text))
+    // stamped by the engine as another plugin's, a schedule's, a peer session's or a channel's: never the RM's own
+    // line. Any other stamp, and none, is taken as the RM's: a line with no mark is hers
+    else if (kind !== undefined && NOT_A_PERSON.has(kind)) chat.foreign.add(String(e.text))
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -661,7 +679,12 @@ export const register: Register = (on, options) => {
     // a line of the RM: anything that starts a turn but a "Check in" (whoever sent it), a report (by where its
     // prompt came from, or by the engine's frame around it), or no text at all
     const text = String(e.text ?? '')
-    chat.rmTurn = text.trim() !== '' && !IS_CHECK_IN.test(text) && !chat.reports.delete(text) && !IS_REPORT.test(text)
+    const report = chat.reports.delete(text) || IS_REPORT.test(text)
+    const foreign = chat.foreign.has(text)
+    chat.foreign.clear() // a mark is for the turn its prompt starts: none outlives it to meet the RM's own words
+    chat.rmTurn = text.trim() !== '' && !IS_CHECK_IN.test(text) && !report
+    // what the rule on reminders goes by: only what is known. A turn whose start carried no text is not known
+    chat.notRm = IS_CHECK_IN.test(text) || report || foreign
     if (chat.rmTurn) chat.question = false // the RM's next line: the question that was open is answered or passed
     return next(e)
   })
@@ -742,6 +765,12 @@ export const register: Register = (on, options) => {
         }
       }
     }
+    if (tool === 'reminder_rule' && args.decision !== 'decline' && e.agentId === undefined && chat.notRm) {
+      return { deny: 'prescreen: the rule on reminders is stored and taken back only on the RM\'s own line in this chat, and this reply does not answer one (a "Check in", a report, or a line that came in from elsewhere). Record nothing: say in one line that you need the RM\'s own word in this chat.' }
+    }
+    if (tool === 'reminder_rule' && e.agentId !== undefined) {
+      return { deny: 'prescreen: only the RM\'s chat stores, declines or takes back the rule on reminders, on the RM\'s own word.' }
+    }
     if (tool === 'send_borrower_request' && id) {
       const offer = await offeredRequest($, id)
       if (!offer) {
@@ -764,7 +793,7 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => {
     if (next.called) return next(e)
     // a guard that broke must not wave a decision through
-    return /__(record_decision|run_checks|send_borrower_request)$/.test(String(e.tool)) && TOOL.test(String(e.tool))
+    return /__(record_decision|run_checks|send_borrower_request|reminder_rule)$/.test(String(e.tool)) && TOOL.test(String(e.tool))
       ? { deny: 'prescreen: the decision guard failed, so nothing was recorded. Try again in a moment.' }
       : next(e)
   })

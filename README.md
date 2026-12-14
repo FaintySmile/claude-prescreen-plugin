@@ -25,7 +25,7 @@ Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunit
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
 `run_checks`, `quick_spread`, `policy_fit`, `memo_parts`, `review_link`, `credit_policy`, `draft_memo`,
 `borrower_request` and `send_borrower_request` (since 0.6.0), `process_mail`, `batch_status` and
-`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.15.0 `pipeline_brief` takes `with_notices`, service 0.15.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
+`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.17.0 `record_call` and `reminder_rule`, a `call_proposal` beside a second request and a queue entry of kind `rule`, service 0.16.0; since 0.15.0 `pipeline_brief` takes `with_notices`, service 0.15.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
 `workbench_view` (with `compact: true`: the steps, the stage and what waits), and for the review page and
 in-chat views `evidence_image` and `document_image`. Their shapes: `../microservice/docs/PLUGIN_CONTRACT.md`.
 
@@ -115,10 +115,10 @@ of day 1; where the service has stored neither, the first confirm plays both day
 The reminder, the second request and the sentence on the statement are the server's, offered in a sitting only; the
 model never says on its own that a borrower is late or that a statement is about to expire.
 
-### The proactive demo, day 1: the assistant speaks first (0.14.0; when a notice reaches the RM: 0.15.0; how the day's chat opens: 0.16.0)
+### The proactive demo, day 1: the assistant speaks first (0.14.0; when a notice reaches the RM: 0.15.0; how the day's chat opens: 0.16.0; the follow-ups: 0.17.0)
 
-Change requests of Dec 10, 2026, stage 1, of Dec 11, 2026 (how the day's chat opens) and of Dec 13, 2026 (when a
-notice reaches the RM). `/reset-opportunities proactive-1 confirm` sets up Monday, December 7, 2026:
+Change requests of Dec 10, 2026, stage 1, of Dec 11, 2026 (how the day's chat opens), of Dec 13, 2026 (when a
+notice reaches the RM) and of Dec 13, 2026, stage 2 (the follow-ups: a call, a rule on reminders). `/reset-opportunities proactive-1 confirm` sets up Monday, December 7, 2026:
 Riverbend's two e-mails and Allegheny Sign's reply read before the RM came in, four requests on record, no mail
 waiting. Run the reset in a chat of the desktop app: that chat then shows a card that opens the day's chat.
 
@@ -128,9 +128,25 @@ waiting. Run the reset in a chat of the desktop app: that chat then shows a card
 | 2 | "Start." … "Draft it." | Riverbend from its document questions to its memo, as on day 1. After each answer Claude stays on the lead in hand while it has an entry in the queue |
 | 3 | nothing | About 20 seconds later the plugin submits "Check in": one line, Falls City sent a reply |
 | 4 | "Go ahead." / "Approve the structure." | The run on one lead, the brief, Falls City's numbers and structure; then `I am drafting the memo for Falls City Catering Company, Inc. in the background.` and Allegheny Sign's second request |
-| 5 | "Send it." three times | The second request and two reminders, as on day 3 |
-| 6 | nothing, or the next "Send it." | When the memo is ready: one line and its two links. While a message waits for the RM's word they come in the reply to the RM's "Send it."; if the RM types nothing for a minute, or the queue is empty, by themselves. With the queue empty, the closing summary follows |
-| 7 | "Show my leads." | The brief of the end of the day, and the summary again |
+| 5 | "Approve the structure." | Allegheny Sign's second request, and under it a call proposed: a reason, an agenda, an invite |
+| 6 | "Set up the call.", then the time | The call is on record. The second request is not sent |
+| 7 | "Send it." | Great Lakes' reminder is sent. Then the question whether such reminders may go without asking |
+| 8 | "Yes." | The rule is stored. The service sends Maumee Valley's reminder under it and says so in one line |
+| 9 | nothing, or the RM's next answer | When the memo is ready: one line and its two links. While a question waits for the RM's word they come in the reply to the RM's next answer (never in the reply to "Set up the call."); if the RM types nothing for a minute, or the queue is empty, by themselves. With the queue empty, the closing summary follows |
+| 10 | "Show my leads." | The brief of the end of the day, and the summary again |
+
+Under the rule the service sends reminders only, never a first request, a second request or an invite. Claude never
+sends a message the RM has not approved in the chat. The day of stage 1 stays reachable in the same sitting: "Send
+it." on the second request, and "No." to the question on reminders.
+
+**The follow-ups (0.17.0).** The call proposal is four texts of the service beside the second request
+(`borrower_request` `call_proposal`): Claude pastes them and asks one question. "Set up the call." gets the time
+question and no tool call; the RM's free words ("tomorrow at 10") are read into a date and a time against the
+service's today and recorded with `record_call`, and the service's line shows the reading. The rule question is an
+entry of the service's queue (kind `rule`), offered once a reminder was sent by hand; on a plain yes Claude calls
+`reminder_rule` with the leads whose reminders are offered and that the RM has not held in this chat, and the
+service sends those reminders itself. The plugin submits nothing new for any of it. The three new questions are
+questions for the timer: while one is open a notice waits for the RM's answer or for `idle_seconds`.
 
 **What the plugin submits.** Two prompts, "Open the day" and "Check in", as the RM's own words would stand (no
 frame around them; the transcript still names the plugin as their sender). Only in the desktop app (the engine's
@@ -239,7 +255,8 @@ entry follows in the same reply, its question ends the reply and no line is adde
 | Piece | Where | What it fixes |
 |---|---|---|
 | Steps, stage, what needs the RM | the service (`workbench_view`) | Which step the deal is on, which document questions are open, which figures need the RM's eyes (on a hand-written PFS the six of a fixed list; elsewhere hand-written or under 0.95 confidence, in use) and what IDP held back: computed by the server |
-| Decision guard | this plugin | A `record_decision` from the model is refused unless its target and option are ones the server offers now and a confirmed figure equals the one on record; the actor is always "Your name (RM)"; `force_new` is refused |
+| Decision guard | this plugin | A `record_decision` from the model is refused unless its target and option are ones the server offers now and a confirmed figure equals the one on record; the actor is always "Your name (RM)"; `force_new` is refused. Since 0.17.0 a call (`record_call`) and the rule on reminders (`reminder_rule`) are recorded under that name too, and the rule is stored or taken back only in a reply to a line of the RM: not in a reply to the plugin's "Check in", to a report of an agent or a task, or to a prompt the engine stamps as another plugin's, a schedule's or a peer session's |
+| The call and the rule on reminders | the service (`record_call`, `reminder_rule`) | When a call is proposed and its texts; that no message is offered while a call is on record; when the rule question is asked, and that it is asked once; which messages go under the rule (reminders the call names, with the service's own text) and that the service sends them, never the model |
 | Server-side gates | the service | The structure can be approved only once the review is clear and the numbers were presented; an IDP rule is acknowledged only with a reason |
 | The brief, its queue, the progress lines, the closing line | the service (`batch_status`, `pipeline_brief`) | One state per lead from a fixed list of twelve, the row order, the counts, the words: the same on every run. The closing line (`next_line`, 0.12.0) is one of three texts, by the first state that holds: the line on the waiting mail (first since 0.13.0), the line of the queue's first entry, "Nothing waits for you now."; in any other state the result carries none and the model adds none. The progress line counts the leads at each step of the work (waiting for the pull, mail being pulled, documents being sorted, being sent to IDP, being read by IDP with the number of documents, checks and numbers running), from what the service holds at that moment |
 | `policy_fit`, `memo_parts` | the service | The rule tests, the rate walk, the structure line with the lien position, the numbers block of step 4 (`markdown.step_4_numbers`) and memo sections 3, 6, 7 and 8 are computed, not composed |
@@ -289,6 +306,8 @@ owners with their shares and, while nothing has been pulled, asks one question: 
 pull the chat names the open checklist items and, when nothing waits for the RM, offers the request the server
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
+
+0.17.0 (Dec 14, 2026; change request of Dec 13, 2026, the proactive demo, stage 2, the follow-ups; **ships together with the service at 0.16.0**: against an older service nothing of it shows, and every message is shown and sent as before, so release the plugin first and deploy the service after it; a plugin before 0.17.0 on the service at 0.16.0 would meet a queue entry of a kind it does not know). (1) The pipeline skill: the `request` entry with a call proposal ("Set up the call", the time, the time said again), a new entry kind `rule` (only a plain yes, `send_for`, what "held" means, the rule given unasked and taken back, "Show me what you sent"), "Send them all", the replies that make no read, the server's texts in rule 1, eight error rows. The pre-screen skill: its first paragraph, hard rules 1 and 10, step R. (2) The guard: `record_call` and `reminder_rule` under the RM's name; `accept` and `withdraw` of the rule only in a reply to a line of the RM (what the hook knows not to be one: its own "Check in", a report, a prompt the engine stamps as not a person's). A line the desktop app hands in from another chat as an ordinary turn the hook cannot tell from the RM's typing: that stays with the model. (3) The hook submits nothing new, and its list of lines after which nothing is asked is unchanged: the time question and the rule question leave a question open. (4) Not run by us: the model's reading of the RM's free words into a date and a time, its handling of the unclear answers (2.1a) and of a relayed line, and the day in the desktop app; the service's side is walked by `scripts/acceptance_proactive2_local.py` and its tests.
 
 0.16.0 (Dec 14, 2026; change request of Dec 11, 2026, how the day's chat opens; **the service is unchanged: 0.15.0**; built after 0.15.0, though the request of Dec 13 was written on top of this one: the two meet in the one test that tells the desktop app from other hosts). (1) Part 2: the hook submits "Morning brief" in no chat. (2) Part 1: after `/reset-opportunities proactive-1 confirm` has reset, in the desktop app, the hook submits `Open the day: <date>` in the chat of the reset, with the date of the reset's result; the reset's result and its note to the model are unchanged; nothing is submitted after a listing, a build, a refusal, `day-1` to `day-3` or the plain reset, in the terminal, under `claude -p` or with `PRESCREEN_PROMPTS=off`. (3) The pipeline skill: the block "Open the day" and its name in the description; the pre-screen skill: one sentence on the reset. (4) The guard is unchanged. Checked on the engine 2.1.345 driven over stream-json with the real hook: with the app's entrypoint the reset's result was followed by one turn on "Open the day: Monday, December 7, 2026"; under `sdk-cli` and with the off-switch by none. Not run by us: the card, the started chat and the lines in the chat of the reset, which are the app's tool and the model's reading of the skill.
 
@@ -356,6 +375,8 @@ claude plugin marketplace remove menelaus-local
 
 ## 2. Update
 
+To 0.17.0: the plugin first, then the service to 0.16.0 (the plugin on an older service shows and sends every
+message as before; the older plugin on the new service would meet the rule question, which it does not know).
 To 0.15.0 or 0.16.0, in this order: the service to 0.15.0 or later; Claude Code to 2.1.345 or later on each RM's
 computer, the CLI and the desktop app (section 1); then the plugin. A push of this repository is the release: each
 RM's copy takes the new version at its next marketplace update. With the plugin ahead of the service the read

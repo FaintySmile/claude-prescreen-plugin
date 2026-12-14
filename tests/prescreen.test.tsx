@@ -53,7 +53,7 @@ const REQUEST = {
   body: 'Sandra,\n\nThank you for the documents you sent on November 25, 2026. ... Everything else on the list is in.\n\nThank you,\nElena\n',
 }
 
-const TOOLS = ['workbench_view', 'opportunity_status', 'record_decision', 'review_link', 'run_checks', 'update_opportunity', 'draft_memo', 'borrower_request', 'send_borrower_request'].map(name => ({
+const TOOLS = ['workbench_view', 'opportunity_status', 'record_decision', 'review_link', 'run_checks', 'update_opportunity', 'draft_memo', 'borrower_request', 'send_borrower_request', 'record_call', 'reminder_rule'].map(name => ({
   name: `mcp__plugin_prescreen_prescreen__${name}`,
   description: name,
   mcp: true,
@@ -561,6 +561,79 @@ test('process_mail runs under the RM who gave the command, whatever the model ty
   expect(calls.length).toBe(0)
 })
 
+// ------------------------------------------------------------------ the follow-ups (Dec 13, 2026, stage 2)
+
+const CALL = 'mcp__plugin_prescreen_prescreen__record_call'
+const RULE = 'mcp__plugin_prescreen_prescreen__reminder_rule'
+
+test('[stage 2, 5.2] a call and the rule are recorded under the RM, whatever the model typed; with no turn known, nothing is refused', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const call = await $.tool.call({ tool: CALL, opportunity_id: 'opp-allegheny-sign-2026-001', date: '2026-12-08', time: '10:00', said: 'Tomorrow at 10.', actor: 'Claude' })
+  expect(call.deny).toBeUndefined()
+  expect(ran.at(-1)).toMatchObject({ actor: 'Elena Brooks', date: '2026-12-08', time: '10:00', said: 'Tomorrow at 10.' })
+  for (const decision of ['accept', 'decline', 'withdraw']) {
+    const r = await $.tool.call({ tool: RULE, decision, actor: 'the assistant', send_for: ['opp-maumee-valley-2026-001'] })
+    expect(r.deny).toBeUndefined()
+    expect(ran.at(-1)).toMatchObject({ actor: 'Elena Brooks', decision, send_for: ['opp-maumee-valley-2026-001'] })
+  }
+  expect(calls.length).toBe(0) // neither needs a read of the guard's own: the server holds the rule's states
+})
+
+test('[stage 2, 2.4] the rule is stored and taken back only in a reply to a line of the RM', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  server(on, d, calls, ran)
+  on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_: unknown, e: any) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  const rule = (decision: string) => $.tool.call({ tool: RULE, decision, actor: 'Elena Brooks', send_for: ['opp-maumee-valley-2026-001'] })
+  let n = 0
+  const starts = (text: string) => $.turn.start({ text, turnId: `rule-${++n}` })
+
+  // the RM's own line: "Yes." to the rule question, her words unasked, the withdrawal
+  for (const [line, decision] of [['Yes.', 'accept'], ['Send reminders without asking.', 'accept'], ['Ask me before reminders again.', 'withdraw']]) {
+    await starts(line!)
+    expect((await rule(decision!)).deny).toBeUndefined()
+  }
+  expect(ran.length).toBe(3)
+
+  // the plugin's "Check in" (or one typed), the report of an agent, the end of a background task
+  const frames = ['Check in', 'check in.', '[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n  Yes.']
+  for (const text of frames) {
+    await starts(text)
+    expect((await rule('accept')).deny).toContain('only on the RM\'s own line in this chat')
+    expect((await rule('withdraw')).deny).toContain('only on the RM\'s own line in this chat')
+  }
+  // a prompt the engine stamps as not a person's, whatever it says
+  for (const kind of ['task-notification', 'peer', 'plugin', 'scheduled-trigger', 'channel']) {
+    await $.prompt.submit({ text: `Yes. (${kind})`, wait: true, origin: { kind } } as never)
+    await starts(`Yes. (${kind})`)
+    expect((await rule('accept')).deny).toContain('Record nothing')
+  }
+  expect(ran.length).toBe(3)
+  // a no is taken as any decision is, and so is the time of a call
+  expect((await rule('decline')).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: CALL, opportunity_id: 'opp-allegheny-sign-2026-001', date: '2026-12-08', time: '10:00', said: 'Tomorrow at 10.', actor: 'x' })).deny).toBeUndefined()
+  // a person's message the engine did stamp (typed, from the phone, the app's own turn) is the RM's line, and so is
+  // one with a stamp this module does not know: only what is known not to be hers is refused
+  for (const kind of ['composer', 'bridge', 'sdk', 'unclassified', 'a-stamp-of-a-later-engine']) {
+    await $.prompt.submit({ text: `Yes, do that. (${kind})`, wait: true, origin: { kind } } as never)
+    await starts(`Yes, do that. (${kind})`)
+    expect((await rule('accept')).deny).toBeUndefined()
+  }
+  // the same words typed by the RM after a relayed line were not marked by it
+  await starts('Yes. (peer)')
+  expect((await rule('accept')).deny).toBeUndefined()
+  // a mark does not outlive its turn: a relayed "Yes." whose turn started under other words leaves none behind
+  await $.prompt.submit({ text: 'Yes.', wait: true, origin: { kind: 'peer' } } as never)
+  await starts('A message from another session: Yes.')
+  await starts('Yes.')
+  expect((await rule('accept')).deny).toBeUndefined()
+  // an agent of the chat never stores a rule
+  expect((await $.tool.call({ tool: RULE, decision: 'decline', actor: 'x', agentId: 'agent-1' } as never)).deny).toContain('only the RM\'s chat')
+})
+
 // ------------------------------------------------------------------ the proactive demo (Dec 10, 2026, stage 1)
 
 const SETS_UP = 'The five leads are set to the start of the proactive day. Riverbend\'s two e-mails and Allegheny Sign\'s reply are collected and read, with no decision recorded.'
@@ -960,4 +1033,52 @@ test('[part 3] the reply\'s text before its last call: the last line is read fro
   now.status = GIVEN(DAY, ['ntc_2'])
   await pass(5) // no question is open: at once
   expect(said).toEqual(['Check in'])
+})
+
+// ------------------------------------------------------------------ stage 2, part 4: the three new questions
+
+const TIME_QUESTION = 'Send the invite from your calendar. When is the call?'
+const RULE_QUESTION = 'You approved this reminder unchanged. Shall I send such reminders without asking?'
+const RULE_NEXT = 'Next in your queue: a question on your reminders. Say "Next".'
+const CALL_LINE = 'Noted: a call with Nadia S. Kowal of Allegheny Sign & Lighting, Inc. on Tuesday, December 8, 2026 at 10:00 AM. The second request is not sent.'
+
+test('[stage 2, 4.1] the question of 1.3, the time question and the rule question are questions: a notice waits for idle_seconds', OPTIONS, async ($, on) => {
+  const now = day()
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  // every text of the server the chat has seen: the proposal with its time question, the rule entry with its
+  // question and its closing line, the results of the two new calls
+  const results: [string, unknown][] = [
+    ['borrower_request', { offered: true, kind: 'second_request', call_proposal: { reason_line: 'Or a call: it is faster than a third e-mail.', agenda: 'Agenda:\n1. Which document is open.', time_question: TIME_QUESTION } }],
+    ['pipeline_brief', { next_line: RULE_NEXT, queue: [{ kind: 'rule', question: RULE_QUESTION, next_line: RULE_NEXT }, { kind: 'request', next_line: NEXT_AS }] }],
+    ['record_call', { call_line: CALL_LINE }],
+    ['reminder_rule', { rule_line: 'Noted: from now on I send reminders without asking.', sent_lines: ['Maumee Valley Machine Works, Inc. has also not replied for 7 days. I sent the reminder under your rule.'] }],
+  ]
+  for (const [tool, result] of results) {
+    now.result = result
+    await $.tool.call({ tool: `mcp__plugin_prescreen_prescreen__${tool}` })
+  }
+  const asks: [string, string][] = [
+    ['Approve the structure.', 'To: Nadia S. Kowal\n\nAgenda:\n1. Which document is open.\n\nShall I send the second request or set up the call?'],
+    ['Set up the call.', TIME_QUESTION],
+    ['Send it.', `Sent to Sandra K. Villarreal, December 7, 2026.\n\n${RULE_QUESTION}`],
+    // the time said again, or the rule given unasked, while a question was open: the server's line alone
+    ['Make it 11.', CALL_LINE],
+    ['Send reminders without asking.', 'Noted: from now on I send reminders without asking.\n\nMaumee Valley Machine Works, Inc. has also not replied for 7 days. I sent the reminder under your rule.'],
+  ]
+  let n = 0
+  for (const [line, reply] of asks) {
+    await turn($, line, reply)
+    now.status = GIVEN(DAY, [`ntc_q${++n}`])
+    await pass(55)
+    expect(said.length).toBe(n - 1) // the question is open: nothing yet
+    await pass(10)
+    expect(said.length).toBe(n) // and after idle_seconds, by itself
+    await turn($, 'Check in', ARRIVAL)
+  }
+  // the closing line of the rule entry is a closing line: after it nothing is asked, and a notice comes at once
+  await turn($, 'Show my leads.', `## Your leads\n\n${RULE_NEXT}`)
+  now.status = GIVEN(DAY, ['ntc_last'])
+  await pass(5)
+  expect(said.length).toBe(n + 1)
 })

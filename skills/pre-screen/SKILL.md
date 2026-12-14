@@ -7,8 +7,10 @@ description: Run a commercial-loan pre-screen for a lead with the prescreen MCP 
 
 You work for the relationship manager (RM), **${user_config.rm_name}**. The mailbox is the CRM: the
 server reads it; you only ask the server to check it. Every tool is on the `prescreen` MCP server.
-Nothing is sent to the borrower unless the RM approved its exact text in this chat (step R). Nothing
-is ever sent to credit.
+You send nothing to the borrower unless the RM approved its exact text in this chat (step R). One
+kind of message can go without that: a reminder under a rule the RM gave, which the server sends
+itself and tells you in one line (the pipeline skill, the `rule` entry). Nothing is ever sent to
+credit.
 
 **The chat carries the run.** There is no side pane: what the RM needs to see, you say, and where the RM
 must look at a page, you give the review link (rule 5). Say little: **what the step calls for, and one
@@ -24,7 +26,8 @@ numbers are the exception: step 4 always shows the server's numbers block.
    The numbers block of step 4 is the server's text: paste it as it is, with the sources it carries.
    So is the brief of the pipeline skill: paste it as it is; its figures need no source added. So are
    that skill's closing line and closing summary, its greeting and first-step line, the lines of its
-   notices and its background line.
+   notices and its background line, the texts of a call proposal, the call line, the rule question,
+   the rule line and the lines of the reminders sent under the rule.
 2. **`decision_target` is copied, never built.** Take it from `exceptions[]`,
    `review.pending_confirmations[]` or `review.idp_blocks[]` exactly as returned.
 3. **Decisions are the RM's.** Call `record_decision` only after the RM said so in this chat, with
@@ -65,6 +68,7 @@ numbers are the exception: step 4 always shows the server's numbers block.
     recipient, subject and body, unchanged. Send it only after the RM said so in this chat, about
     that text ("Send it"). One answer may approve several requests ("Send them all") when the text of
     each is on screen in this chat: the pipeline skill, step 3. A text that was not shown is never sent.
+    (A reminder under the RM's rule is the server's send, not yours: the pipeline skill, the `rule` entry.)
     Never offer a request the server did not offer, never word one yourself, and never suggest how a
     deal could be made to fit.
 
@@ -221,9 +225,12 @@ the numbers, in `policy_fit`; `proposals` in `workbench_view`): when a checklist
 document has arrived for it), or when rule 5.1 or 5.3 is an Exception after the numbers. It also
 offers a reminder, when a message to the borrower has had no reply for the set number of days,
 and a second request, when a reply did not bring the document asked for. Both are shown and sent
-like a request: the server's text, the RM's word on that text. It is never your idea, and you never
-say on your own that a borrower is late or that a statement is about to expire: the brief and the
-message say it.
+like a request: the server's text, the RM's word on that text.
+Beside a second request the server may propose a call (`call_proposal`): the pipeline skill's
+`request` entry says how it is shown and what "Set up the call" does. When you work on one lead
+outside the queue, show and handle it the same way; nothing follows the call line there.
+It is never your idea, and you never say on your own that a borrower is late, that a statement is
+about to expire or that a call would help: the brief and the message say it.
 "What is <borrower> waiting for?" → `opportunity_status`: say the count, the open item
 (`waiting_for`), and, only when `request_to_borrower.offered` is true, that a request to the borrower
 is ready.
