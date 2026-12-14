@@ -25,7 +25,7 @@ Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunit
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
 `run_checks`, `quick_spread`, `policy_fit`, `memo_parts`, `review_link`, `credit_policy`, `draft_memo`,
 `borrower_request` and `send_borrower_request` (since 0.6.0), `process_mail`, `batch_status` and
-`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
+`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.15.0 `pipeline_brief` takes `with_notices`, service 0.15.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
 `workbench_view` (with `compact: true`: the steps, the stage and what waits), and for the review page and
 in-chat views `evidence_image` and `document_image`. Their shapes: `../microservice/docs/PLUGIN_CONTRACT.md`.
 
@@ -115,9 +115,9 @@ of day 1; where the service has stored neither, the first confirm plays both day
 The reminder, the second request and the sentence on the statement are the server's, offered in a sitting only; the
 model never says on its own that a borrower is late or that a statement is about to expire.
 
-### The proactive demo, day 1: the assistant speaks first (0.14.0)
+### The proactive demo, day 1: the assistant speaks first (0.14.0; when a notice reaches the RM: 0.15.0)
 
-Change request of Dec 10, 2026, stage 1. `/reset-opportunities proactive-1 confirm` sets up Monday, December 7, 2026:
+Change requests of Dec 10, 2026, stage 1, and of Dec 13, 2026. `/reset-opportunities proactive-1 confirm` sets up Monday, December 7, 2026:
 Riverbend's two e-mails and Allegheny Sign's reply read before the RM came in, four requests on record, no mail
 waiting. Run the reset in one chat and open the day in a new one.
 
@@ -128,20 +128,53 @@ waiting. Run the reset in one chat and open the day in a new one.
 | 3 | nothing | About 20 seconds later the plugin submits "Check in": one line, Falls City sent a reply |
 | 4 | "Go ahead." / "Approve the structure." | The run on one lead, the brief, Falls City's numbers and structure; then `I am drafting the memo for Falls City Catering Company, Inc. in the background.` and Allegheny Sign's second request |
 | 5 | "Send it." three times | The second request and two reminders, as on day 3 |
-| 6 | nothing | When the memo is ready: one line and its two links; with the queue empty, the closing summary |
+| 6 | nothing, or the next "Send it." | When the memo is ready: one line and its two links. While a message waits for the RM's word they come in the reply to the RM's "Send it."; if the RM types nothing for a minute, or the queue is empty, by themselves. With the queue empty, the closing summary follows |
 | 7 | "Show my leads." | The brief of the end of the day, and the summary again |
 
 **What the plugin submits.** Two prompts, "Morning brief" and "Check in", as the RM's own words would stand (no
-frame around them; the transcript still names the plugin as their sender). Only in the desktop app (the session has
-the surface `desktop`) and only in this sitting. "Morning brief": once, in a chat with no message in it, while the
-service says the opening was not given. "Check in": in the chat the opening was last given in, once for a notice,
-never while a reply is being written. A timer asks `GET /api/v1/proactive` every 4 seconds in the day's chat and
-every 20 elsewhere; under `claude -p` and in the terminal it asks nothing. There a person or a script types the two
-prompts and gets the same replies.
+frame around them; the transcript still names the plugin as their sender). Only in the desktop app (the engine's
+environment says `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, whether the chat is on screen or not) and only in this
+sitting. "Morning brief": once, in a chat with no message in it that is on screen (the session has the surface
+`desktop`), while the service says the opening was not given. "Check in": in the chat the opening was last given in,
+once for a notice, never while a reply is being written. While a question of Claude's is open in that chat, the
+plugin waits: the notice is written with the reply to the RM's answer, or, if the RM types nothing for a minute, by a
+"Check in". A day's chat that is not on screen gets its "Check in" all the same. A timer asks
+`GET /api/v1/proactive` every 4 seconds in the day's chat and every 20 elsewhere; under `claude -p` and in the
+terminal it asks nothing. There a person or a script types the two prompts and gets the same replies.
+
+**When a notice speaks (0.15.0).** Only at a break: a chat with no question open, or one in which the RM has typed
+nothing for `idle_seconds` (the service's setting of the sitting, 60; the plugin reads it with the timer's request).
+
+| In the day's chat | What happens to a notice that waits |
+|---|---|
+| No question is open | The plugin submits "Check in" as soon as the chat is idle |
+| A question is open, and the RM answers it | The reply to that answer carries the notice (the skill's read after an answer, `pipeline_brief` with `with_notices`); the plugin's next look finds none |
+| A question is open, and the RM types nothing | The plugin submits "Check in" `idle_seconds` after the end of the last reply; the question stays open |
+
+How the plugin knows that a question is open: from every result of the server's tools in the chat it keeps the lines
+after which nothing is asked (each closing line, of a result and of each entry of the queue; the first-step line; the
+last line of a closing summary; the line of each notice). When a reply to a line of the RM ends, it compares the
+reply's last line that says something with them: one of those lines, no question is open; anything else, a question
+is open until the RM's next line. It errs toward waiting. A "Check in" changes nothing in this, whoever sent it and
+in whatever case of letters, and neither does a turn that a report or no text started. The idle time counts from the
+end of the last reply in the chat, whatever started it; a turn in which nothing was written does not count. The
+plugin cannot take back a prompt it has submitted: when the RM's answer and its "Check in" start in the same second,
+the "Check in" gets the closing line of that moment as a reply of its own. A chat whose engine was restarted has
+forgotten the open question and the notices it submitted for, as in 0.14.0.
+
+**A script that must stay silent.** `claude -p` started from an ordinary shell says `sdk-cli` and gets no prompt of
+the plugin. One started from a shell of the desktop app (its terminal, or a chat's own command) inherits the app's
+`claude-desktop` and would look like the app: set `PRESCREEN_PROMPTS=off` in the script's environment, and the
+plugin submits nothing in any host. The skill's part (a notice with the RM's answer) holds there all the same.
 
 **The memo in the background.** The server's queue says `mode: "background"`; `memo_parts` with `background: true`
 starts the draft on the server, and the hook starts the agent `prescreen:memo-drafter` in this chat. Its end makes no
-turn in the chat. If it stops without a memo, or cannot start, the hook tells the server at once and the RM gets the
+turn in the chat: since 0.15.0 the hook takes the drafter's report at `agent.report`, whatever its end, which the
+engine documents as "the parent gets no notice" (on 0.14.0 the desktop app started a turn on the report, and the
+model answered it). Not seen in the app by us: outside it the drafter's end starts no turn with or without the hook,
+so the app is where this has to be confirmed. Should a report start a turn after all, the hook does not take it
+for a line of the RM, and the skill tells the model to write nothing about it. The RM hears of the memo by the
+notice alone. If it stops without a memo, or cannot start, the hook tells the server at once and the RM gets the
 server's line; otherwise the server gives up after 10 minutes. A `claude -p` call that starts a draft ends when the
 draft has ended. The drafter uses the same tools as the memo in the chat: where a tool is still asked for, allow it
 before the day, or the drafter waits.
@@ -224,6 +257,8 @@ pull the chat names the open checklist items and, when nothing waits for the RM,
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
 
+0.15.0 (Dec 14, 2026; change request of Dec 13, 2026, when a notice reaches the RM; **needs the service at 0.15.0** for the read after an answer and for `idle_seconds`; against 0.14.0 that read is made plainly, the plugin waits 60 seconds, and a notice comes by "Check in" alone). (1) Part 1: "Check in" reaches the day's chat when it is not on screen. The hook tells the desktop app by the engine's `CLAUDE_CODE_ENTRYPOINT` (`claude-desktop`), not by the surface `desktop`, which the app attaches only while it shows the chat; the opening still waits for a chat on screen. `PRESCREEN_PROMPTS=off` keeps a script silent that inherits the app's environment. (2) Part 2: the hook takes the report of a memo drafter at `agent.report`, so its end starts no turn and no reply. (3) Part 3: while a question is open the hook waits `idle_seconds` after the last reply; the pipeline skill makes its read after an answer and after "Next" with `with_notices` and writes the notices into that reply ("A notice with an answer"), tells the server before it writes the reply, and writes nothing about a drafter's report; the pre-screen skill says where the notices stand at steps 3, 5 and R; a new error row. (4) The guard and the reset command are unchanged. **Requires Claude Code 2.1.345 or later (decided Dec 14, 2026): the module names the event `agent.report`, which 2.1.310 does not know; it refuses the whole hooks module there, the guard and `/reset-opportunities` with it. The versions between were not checked. 0.14.0 is the last plugin for 2.1.310.** Not seen in the desktop app itself by us. Parts 1 and 3 of the hook were checked on the engine 2.1.345 driven over stream-json as a host drives it, with the app's entrypoint and no surface attached: with a question open and `idle_seconds` 8 the "Check in" was answered 8.0 seconds after the end of the reply, once; under `sdk-cli` and with `PRESCREEN_PROMPTS=off` nothing was submitted and the service was not asked. Part 2 is not confirmed: there the drafter's end starts no turn with or without the hook (the hook fires, and the host's task notice loses the report's text), so only a run in the app can show that the extra reply is gone.
+
 0.14.0 (Dec 11, 2026; change request of Dec 10, 2026, the proactive demo, stage 1; **needs the service at 0.14.0**, deployed first). (1) `/reset-opportunities proactive-1 [confirm]`, with texts of its own in the listing, the result and the note to the model; the command's description and hint, and the listing of the plain reset, name it. (2) The hook submits "Morning brief" and "Check in" by itself in the desktop app, in this sitting only; it puts the chat's id on the opening call. (3) A memo in the background: the hook starts the agent `memo-drafter` and tells the server when it stops short. (4) The pipeline skill: "Morning brief", "Start", the lead in hand, "Check in" and "Go ahead", the `memo` entry by its `mode`, the closing summary in the place of the closing line, two error rows. The lead in hand holds in every chat that works from the queue and changes no reply on the sheets of days 1 to 3. The pre-screen and memo skills say the same where they meet it. (5) The guard is unchanged. Needs Claude Code 2.1.287 or later, as the guard does; checked on 2.1.310 and 2.1.345. Against a service before 0.14.0 the command says that there is no such sitting, the timer finds nothing, and "Morning brief" is "Show my leads".
 
 0.13.0 (Dec 10, 2026; change request of Dec 10, 2026, stage 3, day 3; **needs the service at 0.13.0**, deployed first). (1) `/reset-opportunities day-3 [confirm]`: the sitting that starts where day 2 ends, with one reply waiting. The listing gives the service's words (`sets_up`); the result reads "5 leads at the end of day 2, 1 of them with mail waiting"; where a build plays two days (`start.plays`) the texts name both. The command's description and hint, and the listing of the plain reset, name `day-3`. (2) The pipeline skill calls a message of the queue what its `kind` says: a request, a reminder, a second request. (3) Step R of the pre-screen skill says when the service offers a reminder and a second request, and that the model never says on its own that a borrower is late or a statement about to expire. (4) The closing line: while a row reads "Mail waiting", the result's line is pasted whatever the queue holds; "Next" after it takes the queue's first entry the RM has not declined. The guard is unchanged: it checks a reminder and a second request against the offered text as it does a request. Against a service before 0.13.0 the command says that `day-3` is not set up there, and no reminder or second request is offered.
@@ -235,6 +270,13 @@ section 5 gives each existing loan its lender, type, balance and monthly payment
 0.10.0 (Dec 9, 2026, skill text only; change request of Dec 8, 2026, after the first run of day 1; **needs the service at 0.10.0**). (1) The pipeline skill writes the server's progress line each time it differs from the last one written, not only when a lead came through, and calls `batch_status` with the `done` count and the `line_no` it saw last; while the run is going it writes nothing else, and no line of its own about the wait. (2) One sentence in the pipeline skill (rule 5), the pre-screen skill (hard rule 9) and the memo skill ("Render and hand over"): between tool calls the model writes nothing about which skill or tool it loads or calls, or about what it is reading, fetching or recording. What a step or a rule tells it to say stays. A sentence lowers the chance of such a line and does not close it. (3) The memo skill reads the fields with `get_operation` and `fields: "compact"` (reference, value, evidence, the received file, the pages or cells; under 60,000 characters on every demo lead) in place of `include_fields: true` (208,000 to 314,000 characters, which the client refused and the model then read with a script through the shell). Against a service before 0.10.0 the two skills fall back to `done` alone and to `include_fields: true`.
 
 ## 1. Install in Claude Code
+
+**Claude Code 2.1.345 or later (since 0.15.0).** The hooks module names the event `agent.report`, and an engine
+that does not know an event refuses the whole module: the skills and the server's tools still load, but the guard
+on decisions and `/reset-opportunities` are not there, and nothing on screen says so. 2.1.310 is such an engine;
+the versions between the two were not checked. Check both engines an RM uses: `claude --version` for the CLI, and
+the desktop app's own (it comes with the app; update the app). The sign that the module did not load: typing
+`/reset-opportunities` lists no such command. Plugin 0.14.0 is the last that loads on 2.1.310.
 
 This repository is its own marketplace (`.claude-plugin/marketplace.json`, named `menelaus`). In Claude
 Code, at the prompt of a terminal session:
@@ -278,6 +320,8 @@ claude plugin marketplace remove menelaus-local
 ```
 
 ## 2. Update
+
+To 0.15.0: update Claude Code first (2.1.345 or later, section 1), then the plugin, with the service at 0.15.0.
 
 An installed copy updates only when `version` in `.claude-plugin/plugin.json` changes. **Raise the version
 with every change and push it**; then on each RM's computer:
@@ -344,7 +388,7 @@ claude plugin validate .
 claude plugin test .
 ```
 
-16 tests of the guard and the reset command against a stand-in server; no network.
+33 tests of the guard, the reset command and the assistant's own prompts against a stand-in server; no network. They need Claude Code 2.1.345 or later, as the plugin does.
 
 **A local service to develop against**, with the Riverbend mail and an in-process stand-in for IDP, no
 `.env`, nothing leaving the machine (from `../microservice`, port 8765, token `local-token`):

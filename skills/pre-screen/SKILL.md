@@ -166,6 +166,8 @@ risk in the memo.
 The dossier is complete (`dossier_complete`) when no document question, figure or IDP hold is open.
 Then say so in a line; the next step is the numbers. When you work from the queue of the pipeline
 skill, do not stop there: go on to the queue's next entry in the same reply.
+When the read of the queue returns notices, they stand between what was done and the next entry, as
+the pipeline skill says ("A notice with an answer").
 
 ### 4. Run the numbers
 "Run the numbers" → `quick_spread`, then `policy_fit`. Leave `as_of` out of every call unless the RM
@@ -207,6 +209,8 @@ Do not repeat the structure's figures there: they were shown, with their sources
 approved. When you work from the queue of the pipeline skill, do not stop there: the queue's next
 entry follows in the same reply, as that skill's `memo` entry says: the question whether to draft the
 memo, or the line that it is being drafted in the background and the entry after it.
+When the read of the queue returns notices, they stand between what was done and the next entry, as
+the pipeline skill says ("A notice with an answer").
 
 ### 6. The memo
 "Draft the memo" → the **prescreen-memo** skill. Close as the prescreen-memo skill says.
@@ -235,6 +239,8 @@ One exception: when you work from the queue of the pipeline skill, the queue's n
 in the same reply, after the line that the request is sent. After "Send them all" that is the
 queue's other requests, shown together (the pipeline skill, step 3). When the queue is then empty,
 the pipeline skill's closing line follows instead.
+When the read of the queue returns notices, they stand between what was done and the next entry, as
+the pipeline skill says ("A notice with an answer").
 When the RM asks to pull again, go to step 2: the server collects only what is new, and a later
 document of the same type replaces the earlier one. Say what arrived and what it replaced, from the
 result. After the pull, run the numbers again only when the RM asks (step 4).

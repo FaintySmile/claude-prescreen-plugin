@@ -55,10 +55,13 @@ it.
 
 After the brief of a run, take the first entry of `queue[]`. After a brief the RM asked for with
 "show my leads" the entry is not shown: the closing line ends the reply (below). After each answer
-of the RM read the queue again (`pipeline_brief`). When the lead the answer was about has an entry in
-it that the RM has not declined, take that entry: stay on a lead until it has nothing left for the
-RM. Otherwise take the queue's first entry that the RM has not declined in this chat. The order is
-the server's, but for the lead in hand. By the entry's kind:
+of the RM read the queue again: `pipeline_brief` with `with_notices: true`. The result is the plain
+one and, when the server has something to tell the RM, `notices[]` beside it ("A notice with an
+answer", below). One answer is an exception: the one that has the memo drafted here. The read for the
+closing line after a memo stays plain, and that reply carries no notice. When the lead the answer was
+about has an entry in the queue that the RM has not declined, take that entry: stay on a lead until
+it has nothing left for the RM. Otherwise take the queue's first entry that the RM has not declined
+in this chat. The order is the server's, but for the lead in hand. By the entry's kind:
 
 - **`request`.** `borrower_request` for that lead. Call the message what its `kind` says: a
   reminder, a second request, and with any other kind a request. Paste the recipient, the subject
@@ -76,10 +79,39 @@ the server's, but for the lead in hand. By the entry's kind:
   `background: true` for that lead and paste the `background_line` it returns. That call starts the
   draft: an agent of the plugin writes the memo outside this chat. Do not start one yourself, do not
   write the memo here and do not wait for it: go on to the queue's next entry in the same reply. The
-  server tells the RM when the memo is ready ("Check in").
+  server tells the RM when the memo is ready, by a notice. A report of the memo drafter ("Done.", or
+  the reason it stopped) is not the RM's word and not a notice. Write nothing about it: no line, no
+  reply.
 
 The result of an answer and the next entry go in the same reply: first the one line on what was
 done (for a request: sent, to whom, when), then the next entry.
+
+**A notice with an answer.** When the read after an answer or a "Next" returns `notices[]`, the
+reply has, in this order:
+
+1. What was done: the one line and, after an approval under the mode `background`, the background
+   line. After a "Next" there is none.
+2. The `line` of each notice, as returned, each as a paragraph of its own, in the order returned.
+   After a line of kind `memo_ready`, the two links the notice carries, and nothing else of the memo.
+3. With a notice of kind `arrival` or `memo_failed` among them: nothing more. The notices end the
+   reply. Do not show the queue's next entry and add no closing line.
+   With `memo_ready` alone: the reply ends as it would with no notice, with the queue's next entry
+   and its question, or, when the queue is empty, as "The closing line" says.
+
+Tell the server which notices the reply carries (`pipeline_brief` with their ids in `written`) before
+you write the reply: the reply's text comes after the last call of the turn, and nothing follows it.
+When the queue is empty, take the closing line or the `closing_summary` from that result. Change no
+word of a notice and put no word of your own between two notices.
+
+After a reply to an answer or to a "Next" that an arrival line ended, no question of yours is open:
+"Go ahead" starts the run (step 1, as "Process the unread mail from my leads"), and nothing is sent;
+"Next" takes the first entry of `queue[]` that the RM has not declined in this chat, and the mail
+waits; "Send it" finds no message waiting for an answer, so treat it as "Next" and send nothing.
+After such a reply that the line of a failed draft ended: "Draft the memo" drafts it here (the
+**prescreen-memo** skill); "Next" is a no to drafting it now, so pass over that lead's `memo` entry
+for this chat and take the queue's next entry. (After a notice that came with a "Check in" while a
+question of yours was open, the question is still open: the block "Check in" says what "Send it",
+"Go ahead" and "Next" do then.)
 
 **"Send them all."** One answer may approve several requests, but only texts that are on screen in
 this chat.
@@ -103,10 +135,10 @@ asks. If the RM names a lead, go to that lead.
 line named, as "Next" takes the entry a closing line named. With no first-step line in this chat,
 treat it as "Next".
 
-"Next", in a chat where you have pasted a brief → `pipeline_brief`; take the first entry of
-`queue[]` that the RM has not declined in this chat, as after any answer. The RM says it after a
-memo and after a brief asked for with "show my leads": the closing line ends those replies, and
-the next entry waits for this word. After a closing line that names an entry, "Next" takes that entry,
+"Next", in a chat where you have pasted a brief → `pipeline_brief` with `with_notices: true`; take
+the first entry of `queue[]` that the RM has not declined in this chat, as after any answer. The RM
+says it after a memo and after a brief asked for with "show my leads": the closing line ends those
+replies, and the next entry waits for this word. After a closing line that names an entry, "Next" takes that entry,
 also when an earlier question on it was left unanswered. After the line on the waiting mail it takes
 the first entry of `queue[]` that the RM has not declined in this chat. Said while a question of yours is
 open (it ends your last reply), pass over that entry for this chat and record nothing: it is not a
@@ -140,7 +172,10 @@ notice carries, and nothing else of the memo. Then tell the server which notices
 (`pipeline_brief` with their ids in `written`). If that second result carries a `closing_summary`,
 paste it. Otherwise add nothing: no brief, no entry of the queue, no closing line, no question. With
 no notice returned, the reply is the closing summary or the closing line of the result, as after
-"Show my leads". Notices come only with a "Check in": write none in any other reply.
+"Show my leads". Notices come with a "Check in" and with the read after an answer of the RM or a
+"Next" ("A notice with an answer"). Write none in any other reply: not with "Morning brief", not after
+"Show my leads", not in the brief of a run, not in the reply that hands over a memo and not in a reply
+to a question the RM asks about a lead.
 
 A question of yours that was open before a "Check in" stays open. "Send it" and the like still answer
 it. "Go ahead" after an arrival line does not answer it: it starts the run (step 1, as "Process the
@@ -181,3 +216,4 @@ as when the question ends your last reply.
 | `batch_status` does not take `line_no`, or returns none | the service is before 0.10.0: pass the `done` count only and write the line each time `done` has changed |
 | a result with the brief carries no `next_line` | the server has no line for that state (a run that is going, a lead that could not be processed, a review with no entry in the queue, a mailbox that could not be read), or the service is before 0.12.0: add no line of your own |
 | `pipeline_brief` does not take `opening`, `check_in` or `written` | the service is before 0.14.0: "Morning brief" is then "Show my leads", and a "Check in" gets the closing line |
+| `pipeline_brief` does not take `with_notices` | the service is 0.14.0 or older: make the read after an answer plainly. Notices then come with a "Check in" alone |

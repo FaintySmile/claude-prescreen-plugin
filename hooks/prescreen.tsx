@@ -31,8 +31,14 @@
 // - The assistant speaks first, in the sitting `proactive-1` and in the desktop app only (the block "the assistant
 //   speaks first" below): the plugin submits "Morning brief" once in a new chat, and "Check in" in the day's chat
 //   when the service has a notice. In any host it runs the drafter of a background memo, as an agent of the chat.
+//   Since Dec 13, 2026 (when a notice reaches the RM): "Check in" also reaches a day's chat that is not on screen;
+//   it waits while a question of the assistant is open, until the RM has typed nothing for `idle_seconds`; and the
+//   drafter's report is taken before it reaches the chat, so its end starts no reply.
 //
 // A weaker model changes none of it.
+//
+// Requires Claude Code 2.1.345 or later (since plugin 0.15.0): `agent.report` is an event 2.1.310 does not know, and
+// an engine refuses a module whole for one event it does not know, the guard included.
 import type { CommandRunInput, CommandRunResult, EngineInterface, PluginOptions, Register } from 'claude-code'
 
 // the server's tools, under either name the session may list them by: the plugin's own server
@@ -155,7 +161,19 @@ const address = (v: unknown): string => {
 
 const OPENING = 'Morning brief'
 const CHECK_IN = 'Check in'
+// "Check in" as a person may type it: with or without a full stop, in any case of letters
+const IS_CHECK_IN = /^\s*check in\.?\s*$/i
+// the frames the engine puts around a report it delivers as a prompt: an agent's hand-back, a background task's end
+const IS_REPORT = /^\s*(?:\[Subagent hand-back\]|<task-notification>)/
 export const DRAFTER = 'prescreen:memo-drafter'
+// The desktop app starts the engine itself and says so in the engine's environment, whether the chat is on screen
+// or not (its surface `desktop` is attached only while the chat is shown: seen Dec 13, 2026). `claude -p` says
+// `sdk-cli` there, unless it was started from a shell of the app, which hands its own value down: a script that
+// must stay silent sets PRESCREEN_PROMPTS=off, and then the plugin submits nothing in any host. (The engine wants
+// the names of the variables a module reads spelled at the call.)
+const DESKTOP_APP = 'claude-desktop'
+// how long the plugin waits for the RM's answer to an open question, where the service names no `idle_seconds`
+const IDLE_SECONDS = 60
 // how often the timer looks: in the day's chat; where the session draws nowhere yet (no request is made then); in
 // any other chat, which can only become the day's chat by an opening
 const WATCH_MS = 4000
@@ -169,16 +187,75 @@ type Chat = {
   opened: boolean // the plugin has submitted the opening here
   told: Set<string> // the notices the plugin has submitted a "Check in" for
   drafts: Map<string, Draft> // the drafters this chat runs, by the agent's id
+  host?: 'app' | 'other' // where the engine runs, read once (the environment does not change)
+  // when a notice may speak (Dec 13, 2026, part 3): only at a break
+  lines: Set<string> // the service's lines after which nothing is asked, as the results in this chat gave them
+  reports: Set<string> // prompts that are an agent's or a task's report, not a line of the RM
+  rmTurn: boolean // the reply being written answers a line of the RM
+  question: boolean // a question of the assistant is open: its last reply to the RM ended with none of `lines`
+  repliedAt: number // when the last reply in this chat ended (ms since the epoch); 0: none yet
 }
-const newChat = (): Chat => ({ used: false, writing: false, opened: false, told: new Set(), drafts: new Map() })
+const newChat = (): Chat => ({
+  used: false, writing: false, opened: false, told: new Set(), drafts: new Map(),
+  lines: new Set(), reports: new Set(), rmTurn: false, question: false, repliedAt: 0,
+})
+
+// the last line of a text that says something, its blanks as one: what a reply ends with
+const lastLine = (text: unknown): string => {
+  const lines = String(text ?? '').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  return lines[lines.length - 1] ?? ''
+}
+
+// The lines of the service after which nothing is asked (README of Dec 13, 3.2): every closing line (of a result and
+// of each entry of its queue), the first-step line, the last line of a closing summary, the line of every notice.
+// Kept as the tool results of this chat give them; a reply that ends with one of them leaves no question open.
+function learn(chat: Chat, r: { deny?: unknown; isError?: unknown; text?: unknown }): void {
+  const out = r.deny === undefined && !r.isError ? answered(r) : null
+  if (!out) return
+  const keep = (v: unknown) => {
+    const line = typeof v === 'string' ? lastLine(v) : ''
+    if (line) chat.lines.add(line)
+  }
+  for (const v of [out.next_line, out.first_step_line, out.closing_summary]) keep(v)
+  for (const q of Array.isArray(out.queue) ? out.queue : []) keep(q?.next_line)
+  for (const n of Array.isArray(out.notices) ? out.notices : []) keep(n?.line)
+}
+
+// What the reply that just ended closes with. `answer` is the turn's final message alone: where the model wrote its
+// text and then made its last call (the notices, then `written`), that message is empty and the text stands in the
+// rows before it. '' when nothing was written in the turn.
+async function replyEnd($: Engine, answer: unknown): Promise<string> {
+  const end = lastLine(answer)
+  if (end) return end
+  const rows = await $.session.messages().catch(() => [])
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!
+    if (row.role === 'assistant' && lastLine(row.text)) return lastLine(row.text)
+    if (row.role === 'user' && row.text.trim() && !row.toolResults?.length) break // the line the turn began with
+  }
+  return ''
+}
+
+// Whether this engine runs in the desktop app, on screen or not, and may speak by itself
+async function inApp($: Engine, chat: Chat): Promise<boolean> {
+  if (chat.host === undefined) {
+    const off = String((await $.env.get('PRESCREEN_PROMPTS').catch(() => undefined)) ?? '').trim().toLowerCase() === 'off'
+    const entry = off ? '' : await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined)
+    chat.host = entry === DESKTOP_APP ? 'app' : 'other'
+  }
+  return chat.host === 'app'
+}
 
 const drafterPrompt = (d: Draft): string =>
   `Draft the pre-screen memo for the lead with opportunity_id "${d.opportunity}" in the background, by the prescreen-memo skill. draft_id: "${d.id}". Pass this draft_id with memo_parts, draft_memo and memo_draft_failed.`
 
 // One look. What it finds decides the one prompt it may submit, and when to look again (ms). The read marks nothing.
 async function look($: Engine, options: PluginOptions, chat: Chat): Promise<number> {
-  // the desktop app attaches its surface; `claude -p` and other hosts draw nowhere, and there nothing is submitted
-  if (!(await $.session.surfaces()).includes('desktop')) return UNSEEN_MS
+  // the opening is for a chat the RM has on screen: the app attaches its surface while it shows the chat. A notice
+  // reaches the day's chat on screen or not (Dec 13, 2026, part 1). `claude -p` and the terminal are neither, and
+  // there nothing is submitted and the service is not asked
+  const shown = (await $.session.surfaces()).includes('desktop')
+  if (!shown && !(await inApp($, chat))) return UNSEEN_MS
   if (chat.writing) return UNSEEN_MS
   const r = await service($, options, 'GET', '/api/v1/proactive')
   const now: Json = r.status === 200 && r.body ? r.body : {}
@@ -186,6 +263,7 @@ async function look($: Engine, options: PluginOptions, chat: Chat): Promise<numb
   if (now.opening?.given !== true) {
     // a new chat: nothing was run in it here, and it holds no message (a resumed or forked one does)
     if (chat.used || chat.opened || (await $.session.messages()).length) return ELSEWHERE_MS
+    if (!shown) return UNSEEN_MS // not on screen yet
     if (chat.used || chat.writing) return UNSEEN_MS // the RM was faster
     chat.opened = true
     void $.prompt.submit({ text: OPENING, asUser: true }).catch(() => undefined)
@@ -193,10 +271,18 @@ async function look($: Engine, options: PluginOptions, chat: Chat): Promise<numb
   }
   if (now.opening.chat !== (await $.session.id())) return ELSEWHERE_MS
   const fresh = (Array.isArray(now.notices) ? now.notices : []).map((n: Json) => String(n.id)).filter((id: string) => !chat.told.has(id))
-  if (fresh.length && !chat.writing) {
-    for (const id of fresh) chat.told.add(id) // once for a notice, written or not
-    void $.prompt.submit({ text: CHECK_IN, asUser: true }).catch(() => undefined)
+  if (!fresh.length || chat.writing) return WATCH_MS
+  if (chat.question) {
+    // the assistant speaks first only at a break: while its question is open, when the RM has typed nothing for
+    // idle_seconds since the last reply ended. An answer before that carries the notice itself, and the next look
+    // finds none
+    const idle = Number(now.idle_seconds)
+    const left = chat.repliedAt + (Number.isFinite(idle) && idle >= 0 ? idle : IDLE_SECONDS) * 1000 - (await $.clock.now())
+    if (left > 0) return Math.max(250, Math.min(WATCH_MS, left))
+    if (chat.writing) return WATCH_MS // the RM answered meanwhile
   }
+  for (const id of fresh) chat.told.add(id) // once for a notice, written or not
+  void $.prompt.submit({ text: CHECK_IN, asUser: true }).catch(() => undefined)
   return WATCH_MS
 }
 
@@ -213,8 +299,9 @@ function watch($: Engine, options: PluginOptions, chat: Chat, ms: number): void 
 }
 
 // The service has started a background draft: an agent of this chat writes the memo. Where none can run, the service
-// hears it at once and the RM is told, rather than after the limit. The engine does not report the end of an agent a
-// plugin started into the chat (seen on 2.1.310 and 2.1.345), so the model writes no line about it.
+// hears it at once and the RM is told, rather than after the limit. Its report ("Done.", or why it stopped) is taken
+// at `agent.report` before it reaches the chat: in the desktop app it started a turn and a reply of its own there
+// (seen Dec 13, 2026 on 2.1.345; under `claude -p` it starts none). The RM hears of the memo by the notice alone.
 async function startDrafter($: Engine, options: PluginOptions, chat: Chat, d: Draft): Promise<void> {
   let why = ''
   try {
@@ -537,17 +624,44 @@ export const register: Register = (on, options) => {
     return resetCommand($, e, options, rm)
   })
 
+  // a report of a task or an agent that enters as a prompt is not a line of the RM ("Check in" is known by its text
+  // at `turn.start`, whoever sent it: it arrives there bare, the plugin's own too, seen on 2.1.345)
+  on('prompt.submit', ($, e, next) => {
+    if (e.origin?.kind === 'task-notification' || e.origin?.kind === 'observer') chat.reports.add(String(e.text))
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('turn.start', ($, e, next) => {
-    if (e.agentId === undefined) chat.used = chat.writing = true
+    if (e.agentId !== undefined) return next(e)
+    chat.used = chat.writing = true
+    // a line of the RM: anything that starts a turn but a "Check in" (whoever sent it), a report (by where its
+    // prompt came from, or by the engine's frame around it), or no text at all
+    const text = String(e.text ?? '')
+    chat.rmTurn = text.trim() !== '' && !IS_CHECK_IN.test(text) && !chat.reports.delete(text) && !IS_REPORT.test(text)
+    if (chat.rmTurn) chat.question = false // the RM's next line: the question that was open is answered or passed
     return next(e)
   })
 
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined) chat.writing = false
+    if (e.agentId === undefined) {
+      const end = await replyEnd($, e.answer).catch(() => lastLine(e.answer))
+      if (end) {
+        // the idle time counts from the end of the last reply, whatever started its turn; a turn in which nothing
+        // was written does not count. Only a reply to a line of the RM opens a question: a "Check in" changes none
+        chat.repliedAt = await $.clock.now()
+        if (chat.rmTurn) chat.question = !chat.lines.has(end)
+      }
+      chat.writing = false
+    }
     const draft = e.agentId === undefined ? undefined : chat.drafts.get(e.agentId)
     if (draft) await draftOver($, options, draft, `the drafter ended (${e.reason}) without a memo`)
     return next(e)
   })
+
+  // the end of a memo drafter, whatever its end: the report goes to nobody. No turn of the main conversation starts
+  // on it and the model writes no reply to it (Dec 13, 2026, part 2). By the agent's type, not by the drafters this
+  // module started: a reload of the module forgets those while one may still be writing
+  on('agent.report', { subagentType: DRAFTER }, () => ({ consumed: 'the pre-screen service tells the RM about the memo' }))
 
   on('tool.call', async ($, e, next) => {
     const m = TOOL.exec(String(e.tool))
@@ -555,20 +669,26 @@ export const register: Register = (on, options) => {
     const tool = m[1] ?? ''
     const args = e as unknown as Json
     const id = typeof args.opportunity_id === 'string' ? args.opportunity_id : ''
+    // the call goes on to the server; from what it answers in this chat the plugin keeps the service's lines
+    const run = async (input: typeof e) => {
+      const r = await next(input)
+      if (e.agentId === undefined) learn(chat, r)
+      return r
+    }
 
     // the drafter of a background memo: its draft's id on its calls, should it leave it out. What else it may call is
     // the list in agents/memo-drafter.md. 2.1.310 does not show a plugin the calls of an agent it started: there the
     // id in the drafter's task has to do; the service sets the RM's name on the memo on every version
     const draft = e.agentId === undefined ? undefined : chat.drafts.get(e.agentId)
     if (draft && ['memo_parts', 'draft_memo', 'memo_draft_failed'].includes(tool)) {
-      return next({ ...e, draft_id: draft.id } as typeof e)
+      return run({ ...e, draft_id: draft.id } as typeof e)
     }
     // the opening marks the chat it was given in; only the plugin knows which one this is
     if (tool === 'pipeline_brief' && (args.opening === true || args.chat !== undefined)) {
-      return next({ ...e, chat: args.opening === true ? await $.session.id() : undefined } as typeof e)
+      return run({ ...e, chat: args.opening === true ? await $.session.id() : undefined } as typeof e)
     }
     if (tool === 'memo_parts' && args.background === true) {
-      const r = await next(e)
+      const r = await run(e)
       const started = r.deny === undefined && !r.isError ? answered(r) : null
       if (started?.draft_id) await startDrafter($, options, chat, { opportunity: id, id: String(started.draft_id) })
       return r
@@ -616,7 +736,7 @@ export const register: Register = (on, options) => {
     }
     // decisions and changes are recorded under the RM's configured name, whatever the model typed
     const input = rm && SETS_ACTOR.has(tool) && args.actor !== rm ? ({ ...e, actor: rm } as typeof e) : e
-    return next(input)
+    return run(input)
   }).catch(($, e, next) => {
     if (next.called) return next(e)
     // a guard that broke must not wave a decision through

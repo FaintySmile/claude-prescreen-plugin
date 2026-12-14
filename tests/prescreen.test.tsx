@@ -594,11 +594,18 @@ test('/reset-opportunities proactive-1: its own words in the listing, the result
   expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset yet. The start of proactive-1 is not stored on this service, so the service is building it now: it plays day 1 and the early run of the day by script, about 9 minutes in all')
 })
 
-type Now = { surfaces: string[]; messages: unknown[]; id: string; status: { status: number; body: unknown } }
+type Now = { surfaces: string[]; messages: unknown[]; id: string; status: { status: number; body: unknown }; result?: unknown }
 
-// the session as a host runs it (the desktop app, `claude -p`), its timer moved by the test
-async function hosted($: any, on: any, now: Now, said: string[], fetched: Fetch[]) {
+// what the engine's environment says of its host: the desktop app, on screen or not; `claude -p`
+const APP = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop' }
+const HEADLESS = { CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' }
+
+// the session as a host runs it (the desktop app, `claude -p`), its timer moved by the test. `now.result` is what
+// the server answers a tool call with
+async function hosted($: any, on: any, now: Now, said: string[], fetched: Fetch[], env: Record<string, string> = HEADLESS) {
   const clock = mock.clock(on)
+  mock.env(on, env)
+  on('tool.call', () => ({ result: {}, text: JSON.stringify(now.result ?? {}) }))
   on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
   on('session.surfaces', () => ({ value: now.surfaces }))
   on('session.messages', () => ({ value: now.messages }))
@@ -613,7 +620,7 @@ async function hosted($: any, on: any, now: Now, said: string[], fetched: Fetch[
   await $.session.start({ cwd: '/', surface: null, isInteractive: false })
   return (seconds: number) => clock.advance(seconds * 1000)
 }
-const GIVEN = (opening: unknown, notices: string[] = []) => ({ status: 200, body: { active: true, sitting: 'proactive-1', opening, notices: notices.map(id => ({ id, kind: 'arrival' })) } })
+const GIVEN = (opening: unknown, notices: string[] = [], idle?: number) => ({ status: 200, body: { active: true, sitting: 'proactive-1', opening, notices: notices.map(id => ({ id, kind: 'arrival' })), ...(idle === undefined ? {} : { idle_seconds: idle }) } })
 const NOT_YET = GIVEN({ given: false, chat: null })
 
 test('the opening: submitted once, in a new chat of the desktop app, in this sitting only', OPTIONS, async ($, on) => {
@@ -666,7 +673,7 @@ test('a notice: "Check in" once for each, in the day\'s chat only, never while a
   await pass(60) // a reply is being written
   expect(said).toEqual([])
   await $.turn.complete({ turnId: 'turn-1', reason: 'answer', answer: 'the second request', durationMs: 1 } as never)
-  await pass(60) // and once only, though it still waits
+  await pass(60) // and once only, though it still waits (that reply left a question open: the rows below)
   expect(said).toEqual(['Check in'])
   now.status = GIVEN({ given: true, chat: 'chat-1' }, ['ntc_1', 'ntc_2'])
   await pass(5)
@@ -712,4 +719,210 @@ test('a background draft: the plugin starts the drafter, and where it cannot run
   expect(fetched.length).toBe(1)
   expect(`${fetched[0]!.method} ${fetched[0]!.url}`).toBe(`POST http://127.0.0.1:8765/api/v1/opportunities/${ID}/memo-drafts/draft_1/failed`)
   expect(JSON.stringify(fetched[0]!.body)).toContain('could not be started')
+})
+
+// ------------------------------------------------------------------ when a notice reaches the RM (Dec 13, 2026)
+
+const BRIEF = 'mcp__plugin_prescreen_prescreen__pipeline_brief'
+const DAY = { given: true, chat: 'chat-1' }
+const ARRIVAL = 'While we worked on Riverbend Roofing Systems, Inc., Falls City Catering Company, Inc. sent a reply. I suggest we read it now; then 3 requests wait for your approval. Say "Go ahead".'
+const NEXT_AS = 'Next in your queue: Allegheny Sign & Lighting, Inc., a request to the borrower. Say "Next".'
+const SUMMARY = '**Done today**\n- Riverbend Roofing Systems, Inc.: review done, structure approved, memo drafted.\n\n**What I am watching**\n- Maumee Valley Machine Works, Inc.: the personal financial statement reaches 90 days on December 20, 2026.'
+// the read after an answer, as the server gives it: the plain result with a notice beside it
+const WITH_NOTICE = { next_line: 'To pull and read the waiting mail, say "Process the unread mail from my leads".', queue: [{ kind: 'request', next_line: NEXT_AS }], notices: [{ id: 'ntc_1', kind: 'arrival', line: ARRIVAL }] }
+const QUESTION = 'To: Nadia S. Kowal\nSubject: One document still needed\n\nSend it or not?'
+const day = (): Now => ({ surfaces: [], messages: [{ role: 'user', text: 'Morning brief', toolUses: [] }], id: 'chat-1', status: GIVEN(DAY) })
+
+let turns = 0
+// one turn of the main conversation: what started it, and the final message of the reply
+async function turn($: any, text: string, answer: string) {
+  const turnId = `t-${++turns}`
+  await $.turn.start({ text, turnId })
+  await $.turn.complete({ turnId, reason: 'answer', answer, durationMs: 1 } as never)
+}
+
+test('[part 1] "Check in" reaches the day\'s chat when it is not on screen; the opening still waits for the screen', OPTIONS, async ($, on) => {
+  const now: Now = { ...day(), messages: [], status: NOT_YET }
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await pass(30) // a new chat of the app that is not shown: no opening there
+  expect(said).toEqual([])
+  now.surfaces = ['desktop']
+  await pass(5)
+  expect(said).toEqual(['Morning brief'])
+  // the day's chat, left for another chat: the notice comes all the same, once
+  now.surfaces = []
+  now.messages = [{ role: 'user', text: 'Morning brief', toolUses: [] }]
+  now.status = GIVEN(DAY, ['ntc_1'])
+  await pass(10)
+  expect(said).toEqual(['Morning brief', 'Check in'])
+  now.surfaces = ['desktop'] // shown again: nothing more
+  await pass(60)
+  expect(said).toEqual(['Morning brief', 'Check in'])
+})
+
+for (const [where, env] of [
+  ['`claude -p`', HEADLESS],
+  ['a host that names no entrypoint', {}],
+  ['a script that sets PRESCREEN_PROMPTS=off, also when it inherits the app\'s entrypoint', { ...APP, PRESCREEN_PROMPTS: 'Off' }],
+] as const) {
+  test(`[part 1] ${where}: nothing is submitted and the service is not asked`, OPTIONS, async ($, on) => {
+    const now: Now = { ...day(), status: GIVEN(DAY, ['ntc_1']) }
+    const said: string[] = []
+    const fetched: Fetch[] = []
+    const pass = await hosted($, on, now, said, fetched, env)
+    await pass(120)
+    expect(said).toEqual([])
+    expect(fetched.length).toBe(0)
+  })
+}
+
+test('[part 2] the report of a memo drafter goes to nobody, whatever its end; any other agent\'s report passes', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  on('agent.report', (_, e) => ({ text: e.text }))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const report = (subagentType: string, status = 'completed') =>
+    $.agent.report({ agentId: 'agent-1', subagentType, provider: { kind: 'plugin', name: 'prescreen' }, status, text: 'Done.' } as never)
+  for (const status of ['completed', 'failed', 'stopped']) {
+    const r = await report(DRAFTER, status)
+    expect(r.consumed).toContain('the pre-screen service tells the RM')
+    expect(r.text).toBeUndefined()
+  }
+  expect(await report('Explore')).toEqual({ text: 'Done.' })
+})
+
+test('[part 3, case c] a question is open: nothing for idle_seconds after the reply, then "Check in", once', OPTIONS, async ($, on) => {
+  const now = day()
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await turn($, 'Next.', QUESTION) // the second request with its question: R
+  await pass(30)
+  now.status = GIVEN(DAY, ['ntc_1']) // the release
+  await pass(25) // R + 55
+  expect(said).toEqual([])
+  await pass(10) // R + 65
+  expect(said).toEqual(['Check in'])
+  // its reply is the arrival line; the question stays open, and a second notice waits its own idle_seconds
+  now.result = { notices: [{ id: 'ntc_1', kind: 'arrival', line: ARRIVAL }] }
+  await $.tool.call({ tool: BRIEF, check_in: true })
+  await turn($, 'Check in', ARRIVAL)
+  now.status = GIVEN(DAY, ['ntc_1', 'ntc_2'])
+  await pass(55)
+  expect(said).toEqual(['Check in'])
+  await pass(10)
+  expect(said).toEqual(['Check in', 'Check in'])
+  await pass(300) // however long the tester waits
+  expect(said).toEqual(['Check in', 'Check in'])
+})
+
+test('[part 3] idle_seconds is the service\'s: 180 in runs 1b and 4, and a notice made after it has passed comes at once', OPTIONS, async ($, on) => {
+  const now: Now = { ...day(), status: GIVEN(DAY, [], 180) }
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await turn($, 'Next.', QUESTION)
+  now.status = GIVEN(DAY, ['ntc_1'], 180)
+  await pass(170)
+  expect(said).toEqual([])
+  await pass(15)
+  expect(said).toEqual(['Check in'])
+  await pass(200)
+  now.status = GIVEN(DAY, ['ntc_1', 'ntc_2'], 180)
+  await pass(5)
+  expect(said).toEqual(['Check in', 'Check in'])
+})
+
+test('[part 3, case b] the RM answers first: the notice goes with the answer, and the plugin submits nothing', OPTIONS, async ($, on) => {
+  const now = day()
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await turn($, 'Next.', QUESTION)
+  now.status = GIVEN(DAY, ['ntc_1'])
+  await pass(40)
+  // "Send it.": the model reads the queue with the notices, writes the line and tells the server
+  await $.turn.start({ text: 'Send it.', turnId: 'answer' })
+  await pass(60) // a reply is being written
+  now.result = WITH_NOTICE
+  await $.tool.call({ tool: BRIEF, with_notices: true })
+  now.status = GIVEN(DAY)
+  await $.turn.complete({ turnId: 'answer', reason: 'answer', answer: `Sent to Nadia S. Kowal, December 7, 2026.\n\n${ARRIVAL}`, durationMs: 1 } as never)
+  await pass(300)
+  expect(said).toEqual([])
+  // that reply ended with the service's line: no question is open, so the next notice comes at once (case a)
+  now.status = GIVEN(DAY, ['ntc_2'])
+  await pass(5)
+  expect(said).toEqual(['Check in'])
+})
+
+test('[part 3, case a] no question is open after a closing line, a first-step line, a closing summary or a notice', OPTIONS, async ($, on) => {
+  const now = day()
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  const ends: [unknown, string][] = [
+    [{ next_line: NEXT_AS, queue: [] }, `The memo is drafted.\n\n${NEXT_AS}`],
+    [{ queue: [{ kind: 'memo', next_line: NEXT_AS.replace('a request to the borrower', 'the memo to draft') }] }, NEXT_AS.replace('a request to the borrower', 'the memo to draft')],
+    [{ first_step_line: 'Start with Riverbend Roofing Systems, Inc.: the full package is in and read. Say "Start".' }, 'Good morning, Elena.\n\nStart with Riverbend Roofing Systems, Inc.:  the full package is in and read. Say "Start". \n'],
+    [{ closing_summary: SUMMARY }, `Sent.\n\n${SUMMARY}\n`],
+    [WITH_NOTICE, `Sent.\n\n${ARRIVAL}`],
+  ]
+  let n = 0
+  for (const [result, answer] of ends) {
+    now.result = result
+    await $.tool.call({ tool: BRIEF })
+    await turn($, 'Show my leads.', answer)
+    now.status = GIVEN(DAY, [`ntc_${++n}`])
+    await pass(5)
+    expect(said.length).toBe(n)
+    await turn($, 'Check in', ARRIVAL)
+  }
+  // a line the server did not give is a question, however it reads
+  await turn($, 'What is Falls City waiting for?', 'Nothing waits for you now.')
+  now.status = GIVEN(DAY, ['ntc_last'])
+  await pass(30)
+  expect(said.length).toBe(n)
+})
+
+test('[part 3] "Check in" in any case of letters changes no question, a report is no line of the RM, an empty turn does not count', OPTIONS, async ($, on) => {
+  const now: Now = { ...day(), result: { next_line: NEXT_AS } }
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await $.tool.call({ tool: BRIEF })
+  await turn($, 'Next.', QUESTION) // R
+  await pass(20)
+  // typed by the RM, its reply the closing line of that moment: the question that was open stays open
+  await turn($, 'check in.', NEXT_AS)
+  await turn($, '', NEXT_AS) // a turn nobody's line started
+  // an agent's report that started a turn after all, by the engine's frame or by where its prompt came from
+  await turn($, '[Subagent hand-back] The text below is the final report of a subagent this session delegated to. The report follows:\n  Done.', NEXT_AS)
+  await $.prompt.submit({ text: 'A background task ended.', wait: true, origin: { kind: 'task-notification' } } as never)
+  await turn($, 'A background task ended.', NEXT_AS)
+  await pass(20) // R + 40, and 20 s after the last reply
+  now.status = GIVEN(DAY, ['ntc_1'])
+  const submitted = () => said.filter(text => text !== 'A background task ended.') // what the plugin submitted
+  await pass(30) // 50 s after the last reply
+  expect(submitted()).toEqual([])
+  await turn($, 'CHECK IN', '') // nothing written: the idle time still counts from the reply before
+  await pass(15)
+  expect(submitted()).toEqual(['Check in'])
+})
+
+test('[part 3] the reply\'s text before its last call: the last line is read from the rows of the chat', OPTIONS, async ($, on) => {
+  const now: Now = { ...day(), result: WITH_NOTICE }
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await turn($, 'Next.', QUESTION)
+  await $.tool.call({ tool: BRIEF, with_notices: true })
+  // "Send it.": the line and the notice, then the call with `written`, and no word after it
+  now.messages = [
+    { role: 'user', text: 'Next.', toolUses: [] },
+    { role: 'assistant', text: QUESTION, toolUses: [] },
+    { role: 'user', text: 'Send it.', toolUses: [] },
+    { role: 'assistant', text: `Sent to Nadia S. Kowal, December 7, 2026.\n\n${ARRIVAL}`, toolUses: [{ name: BRIEF }] },
+    { role: 'user', text: '', toolUses: [], toolResults: [{ tool_use_id: 'x', text: '{}' }] },
+    { role: 'assistant', text: '', toolUses: [] },
+  ]
+  await turn($, 'Send it.', '')
+  now.status = GIVEN(DAY, ['ntc_2'])
+  await pass(5) // no question is open: at once
+  expect(said).toEqual(['Check in'])
 })
