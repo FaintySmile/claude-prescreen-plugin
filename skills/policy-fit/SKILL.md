@@ -12,7 +12,8 @@ covenants. **Report what it returns; do not re-test a limit, recompute a rate or
 The chat gives the two steps in one reply, each under its own heading, never merged into one:
 
 **Step 4.** The numbers block from `policy_fit` (`markdown.step_4_numbers`), pasted as it is. It
-carries its own heading, so add none. Nothing comes before it, and nothing after it except step 5.
+carries its own heading, so add none. Nothing comes before it, and nothing after it except step 5 (or,
+where the queue has an entry of kind `stop` for the lead, that entry's stop line and question).
 
 *Older service* (no `markdown.step_4_numbers`): under the heading `## Step 4 · Policy fit`, give
 `summary.text` with "policy" and the version, each Exception with its section and what would cure it

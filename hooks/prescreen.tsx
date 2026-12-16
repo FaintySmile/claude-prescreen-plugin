@@ -48,6 +48,12 @@
 //   the service no longer offers it, so a send of it by the model is refused by the check on
 //   `send_borrower_request`, as before.
 //
+// - The second day of that demo (Dec 14, 2026, stage 3): `next_day`, `stop_opportunity` and `record_call_outcome` are
+//   recorded under the RM's configured name and only in a reply to a line of the RM, by the same test as the rule on
+//   reminders (OWN_WORD). The plugin submits nothing for the move of the day: the chat of day 1 starts the chat of
+//   day 2 on the RM's typed words (the pipeline skill, "Keep me updated"), and the opening given there makes that one
+//   the day's chat. `proactive-2`, a start for tests, is reset like `proactive-1`, with texts of its own.
+//
 // A weaker model changes none of it.
 //
 // Requires Claude Code 2.1.345 or later (since plugin 0.15.0): `agent.report` is an event 2.1.310 does not know, and
@@ -57,7 +63,15 @@ import type { CommandRunInput, CommandRunResult, EngineInterface, PluginOptions,
 // the server's tools, under either name the session may list them by: the plugin's own server
 // (mcp__plugin_prescreen_prescreen__*) or one added with `claude mcp add prescreen`
 const TOOL = /^mcp__(?:plugin_prescreen_)?prescreen__([a-z_]+)$/
-const SETS_ACTOR = new Set(['record_decision', 'update_opportunity', 'draft_memo', 'review_link', 'send_borrower_request', 'process_mail', 'record_call', 'reminder_rule'])
+const SETS_ACTOR = new Set(['record_decision', 'update_opportunity', 'draft_memo', 'review_link', 'send_borrower_request', 'process_mail', 'record_call', 'reminder_rule', 'next_day', 'stop_opportunity', 'record_call_outcome'])
+// what is done on the RM's own line in this chat and on nothing else, each in the words of a refusal (OWN_WORD.has also
+// decides that a guard that broke lets none of them through). A no to the rule question may come in any turn
+const OWN_WORD = new Map([
+  ['reminder_rule', 'the rule on reminders is stored and taken back'],
+  ['next_day', 'the day moves on'],
+  ['stop_opportunity', 'a lead is stopped'],
+  ['record_call_outcome', 'a report on a call is recorded'],
+])
 
 type Engine = EngineInterface
 type Json = Record<string, any>
@@ -413,10 +427,10 @@ const minutes = (start: Json | null | undefined): string => {
 }
 
 // the days a build plays by script: "day 1"; "day 1 and day 2" when the end of day 1 is not stored either. The start
-// of proactive-1 takes a run of its own: "the early run of the day"
-const played = (start: Json): string => {
+// of proactive-1 takes a run of its own: "the early run of the day"; that of proactive-2 the whole first day
+const played = (start: Json, sitting: unknown): string => {
   const days: string[] = (Array.isArray(start.plays) && start.plays.length ? start.plays : [start.after])
-    .map((name: unknown) => (/^proactive-/.test(String(name)) ? 'the early run of the day' : dayName(name)))
+    .map((name: unknown) => (!/^proactive-/.test(String(name)) ? dayName(name) : name === sitting ? 'the early run of the day' : 'the first day of the proactive demo'))
   return days.length > 1 ? `${days.slice(0, -1).join(', ')} and ${days[days.length - 1]}` : days[0] ?? ''
 }
 
@@ -438,8 +452,14 @@ function startLines(found: Json): string[] {
   const why = start.state === 'failed' ? `The last build of ${what.charAt(0).toLowerCase()}${what.slice(1)} failed${start.error ? ` (${String(start.error).slice(0, 200)})` : ''}.`
     : start.state === 'stale' ? `${what} stored on this service was made from other inputs.`
       : `${what} is not stored on this service yet.`
-  return ['', `${why} The first confirm builds it and resets nothing: the service plays ${played(start)} by script, ${long}, and until it is stored no lead can be worked on. Then type ${confirm} again; from then on the reset takes seconds.`]
+  return ['', `${why} The first confirm builds it and resets nothing: the service plays ${played(start, found.name)} by script, ${long}, and until it is stored no lead can be worked on. Then type ${confirm} again; from then on the reset takes seconds.`]
 }
+
+// A day with a next one (proactive-1): the move to it is quick only where the replies it brings have been read here once
+const nextDayLines = (found: Json): string[] =>
+  found.next_day?.stored === false
+    ? ['', `The replies of the next day are not read on this service yet, so "Keep me updated" will wait for IDP, some minutes. To have them read before, type /${RESET} ${String(found.next_day.name)} confirm once and then set up this sitting.`]
+    : []
 
 const sittingLines = (sittings: Json[]): string[] =>
   sittings.map(s => `- ${String(s.name)}: ${dayText(s.date)}${s.title ? `, ${String(s.title)}` : ''}${s.in_force ? '' : ' (not set up on this service yet)'}`)
@@ -489,6 +509,7 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
           ? found.sets_up
           : 'Each of these leads goes back to "mail waiting", with nothing pulled, no decision, no request and no memo; the mail of the sitting is in the mailbox. A request recorded as sent places no reply. Every other lead is emptied; a lead that exists only in a sitting goes.',
         ...startLines(found),
+        ...nextDayLines(found),
         '',
         `Type /${RESET} ${String(found.name)} confirm to go ahead.`,
       ].join('\n'),
@@ -508,9 +529,9 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
     const what = found.proactive ? `The start of ${String(found.name)}` : `The end of ${dayName(start.after)}`
     const long = minutes(start) || 'some minutes'
     return {
-      text: `Nothing was reset yet. ${what} is not stored on this service, so the service is building it now: it plays ${played(start)} by script, ${long} in all${start.step ? ` (now: ${String(start.step)})` : ''}. Until it is stored no lead can be worked on. /${RESET} ${String(found.name)} shows where it stands; when it is stored, type /${RESET} ${String(found.name)} confirm again, and the reset takes seconds.`,
+      text: `Nothing was reset yet. ${what} is not stored on this service, so the service is building it now: it plays ${played(start, found.name)} by script, ${long} in all${start.step ? ` (now: ${String(start.step)})` : ''}. Until it is stored no lead can be worked on. /${RESET} ${String(found.name)} shows where it stands; when it is stored, type /${RESET} ${String(found.name)} confirm again, and the reset takes seconds.`,
       context: [
-        `The RM ran /${RESET} ${String(found.name)}, and nothing was reset yet: the pre-screen service is building the start of that sitting by playing ${played(start)} by script, ${long}. Until the RM has run the reset again, the leads change under that script and the service refuses pulls, runs and decisions: do not read or work on a lead, and say so if the RM asks for one.`,
+        `The RM ran /${RESET} ${String(found.name)}, and nothing was reset yet: the pre-screen service is building the start of that sitting by playing ${played(start, found.name)} by script, ${long}. Until the RM has run the reset again, the leads change under that script and the service refuses pulls, runs and decisions: do not read or work on a lead, and say so if the RM asks for one.`,
       ],
       isTextDisplayOnly: true,
     }
@@ -524,15 +545,19 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
   const mailLine = (o: Json): string =>
     `- ${String(o.borrower)}${o.mail_placed ? (o.mail_kind === 'reply' ? ': its reply is in the mailbox' : ': its first mail is in the mailbox') : ''}`
   if (found.proactive) {
-    // the proactive day: no mail waits, and two leads were read before the RM came in
+    // a day of the proactive demo: no mail waits. On the first, two leads were read before the RM came in; the second
+    // stands where the first and the move to it leave the leads (Dec 14, 2026, stage 3, 1.8: a start for tests)
     opened(day)
+    const later = Number(found.day) > 1
     return {
       text: [
-        `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: ${done.length} leads, 2 of them read this morning, none with mail waiting.`,
+        later
+          ? `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: day ${String(found.day)} of the proactive demo, a start for tests. ${done.length} leads as the main day 1 and the move leave them, none with mail waiting.`
+          : `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: ${done.length} leads, 2 of them read this morning, none with mail waiting.`,
         ...done.map(mailLine),
       ].join('\n'),
       context: [
-        `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. Two leads were read this morning, four requests are on record, and no lead has mail waiting. ${still}`,
+        `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. ${later ? 'The leads stand where the first day of the proactive demo and the move to this day leave them' : 'Two leads were read this morning, four requests are on record'}, and no lead has mail waiting. ${still}`,
       ],
       isTextDisplayOnly: true,
     }
@@ -594,7 +619,7 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
         '',
         'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to "mail waiting" with nothing pulled, until an RM pulls its mail. A demo reply already released is taken out of the mailbox. A lead that exists only in a sitting of the demo story goes, with its mail, and the service is back at the real date.',
         '',
-        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1, /${RESET} day-2, /${RESET} day-3 or /${RESET} proactive-1.`,
+        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1, /${RESET} day-2, /${RESET} day-3, /${RESET} proactive-1 or /${RESET} proactive-2.`,
       ].join('\n'),
       isTextDisplayOnly: true,
     }
@@ -633,8 +658,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: RESET,
-      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1, day-2, day-3, proactive-1). Asks to confirm',
-      argumentHint: '[day-1|day-2|day-3|proactive-1] [confirm]',
+      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1, day-2, day-3, proactive-1; proactive-2 for tests). Asks to confirm',
+      argumentHint: '[day-1|day-2|day-3|proactive-1|proactive-2] [confirm]',
     })
     // the terminal has a person at its prompt and no timer; the desktop app runs the engine as a host does
     chat.terminal = e.isInteractive === true
@@ -765,11 +790,12 @@ export const register: Register = (on, options) => {
         }
       }
     }
-    if (tool === 'reminder_rule' && args.decision !== 'decline' && e.agentId === undefined && chat.notRm) {
-      return { deny: 'prescreen: the rule on reminders is stored and taken back only on the RM\'s own line in this chat, and this reply does not answer one (a "Check in", a report, or a line that came in from elsewhere). Record nothing: say in one line that you need the RM\'s own word in this chat.' }
+    const own = OWN_WORD.get(tool)
+    if (own && e.agentId !== undefined) {
+      return { deny: `prescreen: ${own} only in the RM's chat, on the RM's own word: never by an agent.` }
     }
-    if (tool === 'reminder_rule' && e.agentId !== undefined) {
-      return { deny: 'prescreen: only the RM\'s chat stores, declines or takes back the rule on reminders, on the RM\'s own word.' }
+    if (own && chat.notRm && !(tool === 'reminder_rule' && args.decision === 'decline')) {
+      return { deny: `prescreen: ${own} only on the RM's own line in this chat, and this reply does not answer one (a "Check in", a report, or a line that came in from elsewhere). Record nothing: say in one line that you need the RM's own word in this chat.` }
     }
     if (tool === 'send_borrower_request' && id) {
       const offer = await offeredRequest($, id)
@@ -793,7 +819,8 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => {
     if (next.called) return next(e)
     // a guard that broke must not wave a decision through
-    return /__(record_decision|run_checks|send_borrower_request|reminder_rule)$/.test(String(e.tool)) && TOOL.test(String(e.tool))
+    const tool = TOOL.exec(String(e.tool))?.[1] ?? ''
+    return ['record_decision', 'run_checks', 'send_borrower_request'].includes(tool) || OWN_WORD.has(tool)
       ? { deny: 'prescreen: the decision guard failed, so nothing was recorded. Try again in a moment.' }
       : next(e)
   })

@@ -25,7 +25,7 @@ Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunit
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
 `run_checks`, `quick_spread`, `policy_fit`, `memo_parts`, `review_link`, `credit_policy`, `draft_memo`,
 `borrower_request` and `send_borrower_request` (since 0.6.0), `process_mail`, `batch_status` and
-`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.18.0 `approved_line`, `lead_line`, `context_line` and `hint_line` in their results, service 0.17.0; since 0.17.0 `record_call` and `reminder_rule`, a `call_proposal` beside a second request and a queue entry of kind `rule`, service 0.16.0; since 0.15.0 `pipeline_brief` takes `with_notices`, service 0.15.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
+`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.19.0 `next_day`, `stop_opportunity` and `record_call_outcome`, queue entries of kind `stop` and `call_followup`, a message of kind `stop_message`, `since_line` and `day`, service 0.18.0; since 0.18.0 `approved_line`, `lead_line`, `context_line` and `hint_line` in their results, service 0.17.0; since 0.17.0 `record_call` and `reminder_rule`, a `call_proposal` beside a second request and a queue entry of kind `rule`, service 0.16.0; since 0.15.0 `pipeline_brief` takes `with_notices`, service 0.15.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
 `workbench_view` (with `compact: true`: the steps, the stage and what waits), and for the review page and
 in-chat views `evidence_image` and `document_image`. Their shapes: `../microservice/docs/PLUGIN_CONTRACT.md`.
 
@@ -236,6 +236,49 @@ server's line; otherwise the server gives up after 10 minutes. A `claude -p` cal
 draft has ended. The drafter uses the same tools as the memo in the chat: where a tool is still asked for, allow it
 before the day, or the drafter waits.
 
+### The proactive demo, day 2: the second day, a stop, a promise (0.19.0)
+
+Change request of Dec 14, 2026, stage 3. Day 1 ends with two changes, and the RM's "Keep me updated." moves the service to
+Wednesday, December 9, 2026. No reset is typed between the days.
+
+Day 1, its end:
+
+| Step | Who speaks first | What happens |
+|---|---|---|
+| 1 to 8 | | As in the table of day 1 |
+| 9 | Claude | The summary of the day, with a third part: when it writes next |
+| 10 | The RM | "Keep me updated." The service moves to day 2, and the chat starts the chat of day 2: one line, `The day's chat is open: Wednesday, December 9, 2026.` |
+
+Day 2, the main day:
+
+| Step | Who speaks first | What happens |
+|---|---|---|
+| 1 | Claude | The chat `Wednesday, December 9, 2026` opens: the greeting, one line on what changed since Monday, the brief, the first-step line |
+| 2 | The RM | "Start." Great Lakes: the numbers and the structure. "Approve the structure." "Draft it." The memo, in the chat |
+| 3 | The RM | "Next." Maumee Valley: the numbers, and under them the stop line: the rule, the figure, "I suggest we stop." |
+| 4 | The RM | "Stop it." The stop is on record. Under it the message to the borrower, for approval. "Send it." |
+| 5 | Claude | The question on yesterday's call with Allegheny Sign |
+| 6 | The RM | "Nadia's accountant will send the 1040 by Friday." The promise is on record; the summary of the day |
+
+**The move.** `next_day` is called only on the RM's own words, and it answers when the mail that came in between is read. The
+new chat is started as "Open the day" starts one, with the title the service returns. On the RM's typed words the app starts
+it with no card (seen for a chat the RM had opened; not yet for a chat that was itself started by another: then the card may
+come). While a memo is being drafted or a run is going, and on the last day, the service refuses and Claude pastes its line.
+
+**What the RM alone decides.** The service recommends a stop and Claude shows it with the service's line; Claude never adds
+an opinion and never records one but in answer to that question. The message to the borrower always waits for "Send it.",
+also under the rule on reminders. A report on a call is the RM's words, with the document and the day Claude read in them;
+the service's line shows the reading. The guard holds all three calls, and the move, to a reply to a line of the RM.
+
+**Day 2 alone, for tests:** `/reset-opportunities proactive-2` lists what it sets up, with `confirm` it sets the five leads as
+the main day 1 and the move leave them. Never used in a demo. Its first confirm on a service builds that start and takes some
+minutes; the move of a live day 1 uses the reads stored with it, so build it once after a deployment (the service's
+`docs/DEPLOY.md`). Until then the listing of `proactive-1` says that the move will wait for IDP.
+
+**To confirm in the desktop app.** Whether the chat of day 2 starts with no card from the chat of day 1; how two levels of
+nesting read in the sidebar; that nothing is submitted on the main day 2 in either chat; and everything that is the model's
+reading: the order of the lines, "By when?", the line that has the words and something more.
+
 "Next" holds in a chat where a brief was pasted, also after a brief the RM asked for with "Show my leads":
 it reads the queue again and takes its first entry the RM has not declined (after a closing line that names an
 entry, that one). Said while a question is open (it ends the last reply) it passes that entry over for this
@@ -315,6 +358,8 @@ pull the chat names the open checklist items and, when nothing waits for the RM,
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
 
+0.19.0 (Dec 16, 2026; change request of Dec 14, 2026, the proactive demo, stage 3, day 2; **ships together with the service at 0.18.0**, the plugin first: a plugin before it on that service would meet two kinds of queue entry it does not know). (1) The pipeline skill: the block "Keep me updated"; the since line in "Morning brief"; the entries `stop` and `call_followup`; the stop message under the `request` entry; what Claude never does on its own; the replies that make no read; what was done, also with a notice; the server's texts in rule 1 and two lines of Claude's own with fixed words; ten error rows. The pre-screen skill: hard rule 1, step 4, step R, the resets. (2) The guard: `next_day`, `stop_opportunity` and `record_call_outcome` under the RM's name, refused inside an agent and in a turn known not to answer a line of the RM, as the rule on reminders is; a guard that breaks lets none of them through. (3) The hook submits nothing new. `/reset-opportunities proactive-2`, with texts of its own; after its confirm "Open the day: Wednesday, December 9, 2026" in the chat of the reset. The listing of `proactive-1` says when the replies of the next day are not read on the service yet. (4) The list of lines after which nothing is asked is unchanged; tests hold that the question on a call, the stop's hint line and the line of a refused move leave a question open, and that the last line of a summary does not, in both its forms. (5) Not run by us: a day with a model in the chat (the CLI's sign-in had expired) and the chat that starts a chat. The service's side is walked by `scripts/acceptance_proactive3_local.py` and its tests.
+
 0.18.0 (Dec 16, 2026; change request of Dec 14, 2026, after the run of stage 2; skill text only, **goes with the service at 0.17.0**: against an older service no result has the new lines and every reply is as before, but for (2) and (3)). (1) Four lines of the server, pasted as returned: `approved_line` first in the reply to an approval (the pre-screen skill, step 5), `lead_line` in the place of the brief (the pipeline skill, section 2), `context_line` above a message and `hint_line` under a question (section 3, step R, the policy-fit skill). Where none is returned the model writes none, but for the approval, which it then says itself. (2) Nothing of the model's own between tool calls: the rule now names the moments where such lines were seen (the state read again before recording, the read for the closing line) and says that what the read showed is not written either. (3) Hard rule 11 of the pre-screen skill: a link is never written bare. (4) The hook and the guard are unchanged; a test holds that a hint line never joins the lines after which nothing is asked. (5) Not run by us: the day with a model in the chat, so (2), (3) and the order of the lines in a reply are to be seen in the app. The service's side is walked by `scripts/acceptance_proactive2_local.py` and its tests. Why (2) rests on wording, and what might be tried in code: section 24 of the contract.
 
 0.17.0 (Dec 14, 2026; change request of Dec 13, 2026, the proactive demo, stage 2, the follow-ups; **ships together with the service at 0.16.0**: against an older service nothing of it shows, and every message is shown and sent as before, so release the plugin first and deploy the service after it; a plugin before 0.17.0 on the service at 0.16.0 would meet a queue entry of a kind it does not know). (1) The pipeline skill: the `request` entry with a call proposal ("Set up the call", the time, the time said again), a new entry kind `rule` (only a plain yes, `send_for`, what "held" means, the rule given unasked and taken back, "Show me what you sent"), "Send them all", the replies that make no read, the server's texts in rule 1, eight error rows. The pre-screen skill: its first paragraph, hard rules 1 and 10, step R. (2) The guard: `record_call` and `reminder_rule` under the RM's name; `accept` and `withdraw` of the rule only in a reply to a line of the RM (what the hook knows not to be one: its own "Check in", a report, a prompt the engine stamps as not a person's). A line the desktop app hands in from another chat as an ordinary turn the hook cannot tell from the RM's typing: that stays with the model. (3) The hook submits nothing new, and its list of lines after which nothing is asked is unchanged: the time question and the rule question leave a question open. (4) Not run by us: the model's reading of the RM's free words into a date and a time, its handling of the unclear answers (2.1a) and of a relayed line, and the day in the desktop app; the service's side is walked by `scripts/acceptance_proactive2_local.py` and its tests.
@@ -385,6 +430,8 @@ claude plugin marketplace remove menelaus-local
 
 ## 2. Update
 
+To 0.19.0: the plugin first, then the service to 0.18.0 (the older plugin on the new service would meet entries it does not
+know), then build the start of `proactive-2` once.
 To 0.18.0: the plugin first, then the service to 0.17.0; in either order nothing breaks.
 To 0.17.0: the plugin first, then the service to 0.16.0 (the plugin on an older service shows and sends every
 message as before; the older plugin on the new service would meet the rule question, which it does not know).
@@ -459,7 +506,7 @@ claude plugin validate .
 claude plugin test .
 ```
 
-40 tests of the guard, the reset command and the assistant's own prompts against a stand-in server; no network. They need Claude Code 2.1.345 or later, as the plugin does.
+46 tests of the guard, the reset command and the assistant's own prompts against a stand-in server; no network. They need Claude Code 2.1.345 or later, as the plugin does.
 
 **A local service to develop against**, with the Riverbend mail and an in-process stand-in for IDP, no
 `.env`, nothing leaving the machine (from `../microservice`, port 8765, token `local-token`):

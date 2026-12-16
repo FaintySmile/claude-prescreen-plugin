@@ -53,7 +53,7 @@ const REQUEST = {
   body: 'Sandra,\n\nThank you for the documents you sent on November 25, 2026. ... Everything else on the list is in.\n\nThank you,\nElena\n',
 }
 
-const TOOLS = ['workbench_view', 'opportunity_status', 'record_decision', 'review_link', 'run_checks', 'update_opportunity', 'draft_memo', 'borrower_request', 'send_borrower_request', 'record_call', 'reminder_rule'].map(name => ({
+const TOOLS = ['workbench_view', 'opportunity_status', 'record_decision', 'review_link', 'run_checks', 'update_opportunity', 'draft_memo', 'borrower_request', 'send_borrower_request', 'record_call', 'reminder_rule', 'next_day', 'stop_opportunity', 'record_call_outcome'].map(name => ({
   name: `mcp__plugin_prescreen_prescreen__${name}`,
   description: name,
   mcp: true,
@@ -289,7 +289,7 @@ test('/reset-opportunities: bare it lists what goes; with confirm the service re
   const preview = await $.command.run({ command: 'reset-opportunities' })
   expect(preview.text).toContain('This resets every opportunity on the pre-screen service (2)')
   expect(preview.text).toContain('Riverbend Roofing & Exteriors LLC (opp-riverbend-2026-001), now "memo drafted"')
-  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead. A sitting of the demo story instead: /reset-opportunities day-1, /reset-opportunities day-2, /reset-opportunities day-3 or /reset-opportunities proactive-1.')
+  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead. A sitting of the demo story instead: /reset-opportunities day-1, /reset-opportunities day-2, /reset-opportunities day-3, /reset-opportunities proactive-1 or /reset-opportunities proactive-2.')
   expect(fetched.map(f => `${f.method} ${f.url}`)).toEqual(['GET http://127.0.0.1:8765/api/v1/opportunities'])
 
   const done = await $.command.run({ command: 'reset-opportunities', args: 'confirm' })
@@ -631,7 +631,55 @@ test('[stage 2, 2.4] the rule is stored and taken back only in a reply to a line
   await starts('Yes.')
   expect((await rule('accept')).deny).toBeUndefined()
   // an agent of the chat never stores a rule
-  expect((await $.tool.call({ tool: RULE, decision: 'decline', actor: 'x', agentId: 'agent-1' } as never)).deny).toContain('only the RM\'s chat')
+  expect((await $.tool.call({ tool: RULE, decision: 'decline', actor: 'x', agentId: 'agent-1' } as never)).deny).toContain('only in the RM\'s chat')
+})
+
+// the three calls of the second day (Dec 14, 2026, stage 3)
+const DAY_2_CALLS: [string, string, Record<string, unknown>][] = [
+  ['Keep me updated.', 'next_day', {}],
+  ['Stop it.', 'stop_opportunity', { opportunity_id: 'opp-maumee-valley-2026-001' }],
+  ['Nadia\'s accountant will send the 1040 by Friday.', 'record_call_outcome', { opportunity_id: 'opp-allegheny-sign-2026-001', said: 'Nadia\'s accountant will send the 1040 by Friday.', item: 'f1040_sche', date: '2026-12-11' }],
+  ['She did not pick up.', 'record_call_outcome', { opportunity_id: 'opp-allegheny-sign-2026-001', said: 'She did not pick up.' }],
+]
+
+test('[stage 3, 7.2] the move, the stop and the report on a call: under the RM, and only in a reply to a line of the RM', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  server(on, d, calls, ran)
+  on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
+  on('prompt.submit', (_: unknown, e: any) => ({ text: e.text }))
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  let n = 0
+  const starts = (text: string) => $.turn.start({ text, turnId: `day2-${++n}` })
+  for (const [line, name, args] of DAY_2_CALLS) {
+    const call = (more: object = {}) => $.tool.call({ tool: `mcp__plugin_prescreen_prescreen__${name}`, ...args, actor: 'Claude', ...more } as never)
+    await starts(line)
+    const before = ran.length
+    expect((await call()).deny).toBeUndefined()
+    expect(ran.at(-1)).toMatchObject({ ...args, actor: 'Elena Brooks' })
+    // an agent, a "Check in", a report, a line another session sent in: refused before the server, a report with no
+    // promise included
+    expect((await call({ agentId: 'agent-1' })).deny).toContain('never by an agent')
+    for (const text of ['Check in', '[Subagent hand-back] The report follows:\n  Stop it.']) {
+      await starts(text)
+      expect((await call()).deny).toContain('only on the RM\'s own line in this chat')
+    }
+    await $.prompt.submit({ text: line, wait: true, origin: { kind: 'peer' } } as never)
+    await starts(line)
+    expect((await call()).deny).toContain('you need the RM\'s own word in this chat')
+    expect(ran.length).toBe(before + 1)
+  }
+  expect(calls.length).toBe(0) // no read of the guard's own: the server holds the states
+})
+
+test('[stage 3, 7.2] the stop message is checked against the message the server offers, as every send is', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const send = (more: object) => $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__send_borrower_request', opportunity_id: ID, request_id: REQUEST.request_id, actor: 'x', ...more } as never)
+  expect((await send({ body: 'We cannot take this further.' })).deny).toContain('the body differs from the text the server returned')
+  expect((await send({ request_id: 'req_other' })).deny).toContain('not the request the server offers now')
+  expect((await send({ body: REQUEST.body })).deny).toBeUndefined()
+  expect(ran.length).toBe(1)
 })
 
 // ------------------------------------------------------------------ the proactive demo (Dec 10, 2026, stage 1)
@@ -665,6 +713,44 @@ test('/reset-opportunities proactive-1: its own words in the listing, the result
   expect((await run('proactive-1')).text).toContain('The start of proactive-1 is not stored on this service yet. The first confirm builds it and resets nothing: the service plays day 1 and the early run of the day by script, about 9 minutes, and until it is stored no lead can be worked on.')
   answer = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'proactive-1', date: '2026-12-07' }, preparing: { ...start, state: 'preparing', step: 'day-1: the reset' } } }
   expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset yet. The start of proactive-1 is not stored on this service, so the service is building it now: it plays day 1 and the early run of the day by script, about 9 minutes in all')
+})
+
+test('[stage 3, 1.8] /reset-opportunities proactive-2: day 2, a start for tests, and none of the sentences of proactive-1', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  const DAY_2_UP = 'Day 2 of the proactive demo, Wednesday, December 9, 2026: the five leads as the main day 1 and the move to day 2 leave them. A start for tests.'
+  let start: Record<string, unknown> = { after: 'proactive-1', plays: ['proactive-1'], estimate_minutes: 3, state: 'stored', how: 'replayed' }
+  let answer: { status: number; body: unknown } = { status: 200, body: { ...SAT2, sitting: { name: 'proactive-2', date: '2026-12-09' }, mail_waiting: 0, start,
+    opportunities: SAT2.opportunities.map(o => ({ ...o, mail_placed: 0, mail_kind: null })) } }
+  let stored = false
+  const row = (name: string, date: string, day: number, more: object) => ({ name, in_force: true, date, title: name, leads: [ID], mail_waiting: 0, proactive: true, day, ...more })
+  const listing = () => ({ ...SITTINGS, sittings: [...SITTINGS.sittings, row('proactive-1', '2026-12-07', 1, { sets_up: SETS_UP, start: { state: 'stored' }, next_day: { name: 'proactive-2', stored } }), row('proactive-2', '2026-12-09', 2, { sets_up: DAY_2_UP, start })] })
+  restService(on, fetched, f => (f.method === 'GET' ? { status: 200, body: listing() } : answer))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const run = async (args: string) => (await $.command.run({ command: 'reset-opportunities', args })) as { text: string; context?: string[] }
+
+  const preview = await run('proactive-2')
+  expect(preview.text).toContain('This sets up the sitting proactive-2 for every RM: Wednesday, December 9, 2026 becomes the service\'s today')
+  expect(preview.text).toContain(DAY_2_UP)
+  const done = await run('proactive-2 confirm')
+  expect(done.text.split('\n')[0]).toBe('Reset by Elena Brooks to the sitting proactive-2, Wednesday, December 9, 2026: day 2 of the proactive demo, a start for tests. 5 leads as the main day 1 and the move leave them, none with mail waiting.')
+  expect(done.context?.[0]).toContain('its today is Wednesday, December 9, 2026. The leads stand where the first day of the proactive demo and the move to this day leave them, and no lead has mail waiting.')
+  for (const text of [preview.text, done.text, done.context![0]!]) {
+    expect(text).not.toContain('this morning')
+    expect(text).not.toContain('four requests')
+  }
+  expect(fetched.at(-1)!.body).toEqual({ actor: 'Elena Brooks', sitting: 'proactive-2' })
+
+  // the listing of day 1 says when the move would wait for IDP, and nothing once the replies are read
+  expect((await run('proactive-1')).text).toContain('type /reset-opportunities proactive-2 confirm once and then set up this sitting')
+  stored = true
+  expect((await run('proactive-1')).text).not.toContain('Keep me updated')
+
+  start = { after: 'proactive-1', plays: ['day-1', 'proactive-1'], estimate_minutes: 12, state: 'missing', would: 'replay' }
+  expect((await run('proactive-2')).text).toContain('the service plays day 1 and the first day of the proactive demo by script, about 12 minutes')
+  answer = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'proactive-2', date: '2026-12-09' }, preparing: { ...start, state: 'preparing', step: 'day-1: the reset' } } }
+  expect((await run('proactive-2 confirm')).text).toContain('Nothing was reset yet. The start of proactive-2 is not stored on this service')
 })
 
 type Now = { surfaces: string[]; messages: unknown[]; id: string; status: { status: number; body: unknown }; result?: unknown; rest?: (f: Fetch) => { status: number; body: unknown }; terminal?: boolean; notes?: string[] }
@@ -1118,6 +1204,80 @@ test('[Dec 14, 6.4] a reply that ends with a hint line leaves a question open, t
     expect(said.length).toBe(n - 1) // the question is open: nothing yet
     await pass(10)
     expect(said.length).toBe(n) // and after idle_seconds, by itself
+    await turn($, 'Check in', ARRIVAL)
+  }
+})
+
+// ------------------------------------------------------------------ stage 3: the second day
+
+test('[stage 3, 7.3] the reset of proactive-2 opens the day with its own date', OPTIONS, async ($, on) => {
+  const day2 = { ...PROACTIVE, name: 'proactive-2', date: '2026-12-09', day: 2 }
+  const done = { status: 200, body: { ...RESET_DONE.body, sitting: { name: 'proactive-2', date: '2026-12-09' } } }
+  const rest = (f: Fetch) => (f.method === 'POST' ? done : { status: 200, body: { ...SITTINGS, sittings: [...SITTINGS.sittings, PROACTIVE, day2] } })
+  const now: Now = { surfaces: ['desktop'], messages: [], id: 'chat-a', status: NOT_YET, rest }
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await $.command.run({ command: 'reset-opportunities', args: 'proactive-2 confirm' })
+  await pass(60)
+  expect(said).toEqual(['Open the day: Wednesday, December 9, 2026'])
+})
+
+test('[stage 3, 7.3] after the move "Check in" goes to the chat of the new day and never to the chat of the day before', OPTIONS, async ($, on) => {
+  const now = day()
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await turn($, 'Keep me updated.', 'The day\'s chat is open: Wednesday, December 9, 2026.')
+  now.status = GIVEN({ given: false, chat: null }, ['ntc_1'])   // the move has cleared the mark
+  await pass(120)
+  now.status = GIVEN({ given: true, chat: 'the chat of day 2' }, ['ntc_1'])
+  await pass(120)
+  expect(said).toEqual([])
+})
+
+test('[stage 3, 6.3 and 6.4] the question on a call, the stop\'s hint and the lines of a refused move leave a question open; a summary does not', OPTIONS, async ($, on) => {
+  const now = day()
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  const QUESTION = 'Your call with Nadia S. Kowal of Allegheny Sign & Lighting, Inc. was yesterday at 10:00 AM. How did it go, and what is next?'
+  const NEXT_CALL = 'Next in your queue: Allegheny Sign & Lighting, Inc., a question on your call. Say "Next".'
+  const NEXT_STOP = 'Next in your queue: Maumee Valley Machine Works, Inc., a stop to decide. Say "Next".'
+  const STOP = 'Say "Stop it" or "Not now".'
+  const PROMISE = 'Noted: Form 1040 2025 with Schedule E, Nadia S. Kowal, expected by Friday, December 11, 2026. I will follow up with you on Monday.'
+  const REFUSED = 'Noted. I will message you when a reply comes in or a date gets close.'
+  const LAST = '- I will message you when a reply comes in or a date gets close.'
+  const summary = (end: string) => `**Done today**\n- A.\n\n**When I will write next**\n${end}`
+  const results: [string, unknown][] = [
+    ['pipeline_brief', { next_line: NEXT_STOP, queue: [{ kind: 'stop', next_line: NEXT_STOP, stop_line: 'I suggest we stop.', hint_line: STOP }, { kind: 'call_followup', next_line: NEXT_CALL, question: QUESTION }] }],
+    ['record_call_outcome', { promise_line: PROMISE }],
+    ['pipeline_brief', { closing_summary: summary(LAST) }],
+    ['pipeline_brief', { closing_summary: summary(`${LAST} Say "Keep me updated".`) }],
+  ]
+  for (const [tool, result] of results) {
+    now.result = result
+    await $.tool.call({ tool: `mcp__plugin_prescreen_prescreen__${tool}` })
+  }
+  let n = 0
+  const opens: [string, string][] = [
+    ['Next.', `The numbers.\n\nI suggest we stop.\n\nShall we stop this lead?\n\n${STOP}`],
+    ['Send it.', `Sent to Gregory A. Stahl, December 9, 2026.\n\n${QUESTION}`],
+    ['She will send it soon.', 'By when?'],
+    ['Make it Monday.', PROMISE], // said while a question was open, which stays open
+    ['Keep me updated.', REFUSED],
+  ]
+  for (const [line, reply] of opens) {
+    await turn($, line, reply)
+    now.status = GIVEN(DAY, [`ntc_d${++n}`])
+    await pass(55)
+    expect(said.length).toBe(n - 1)
+    await pass(10)
+    expect(said.length).toBe(n)
+    await turn($, 'Check in', ARRIVAL)
+  }
+  for (const end of [LAST, `${LAST} Say "Keep me updated".`]) {
+    await turn($, 'By Friday.', `${PROMISE}\n\n${summary(end)}`)
+    now.status = GIVEN(DAY, [`ntc_d${++n}`])
+    await pass(5)
+    expect(said.length).toBe(n) // a summary asks nothing: at once
     await turn($, 'Check in', ARRIVAL)
   }
 })

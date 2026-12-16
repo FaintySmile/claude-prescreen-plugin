@@ -28,7 +28,8 @@ numbers are the exception: step 4 always shows the server's numbers block.
    that skill's closing line and closing summary, its greeting and first-step line, the lines of its
    notices and its background line, the texts of a call proposal, the call line, the rule question,
    the rule line and the lines of the reminders sent under the rule, the lead line, the context line, the
-   hint line and the line that the structure is approved.
+   hint line and the line that the structure is approved; the since line, the stop line, the stopped line,
+   the question on a call, the promise line, the outcome line and the line of a refused move of the day.
 2. **`decision_target` is copied, never built.** Take it from `exceptions[]`,
    `review.pending_confirmations[]` or `review.idp_blocks[]` exactly as returned.
 3. **Decisions are the RM's.** Call `record_decision` only after the RM said so in this chat, with
@@ -195,6 +196,11 @@ If `policy_fit` returns no structure because a rule is an Exception: paste the n
 is, then say "No structure is proposed while a rule is not met." If the server offers a request
 (`request_to_borrower.offered` is true in the `policy_fit` result), go to step R. Do not go to step 5, do not offer the memo, and do not say what would
 cure the rule. If the RM asks for the memo, say there is none while a rule is not met.
+In a chat that works from the queue, when the lead has an entry of kind `stop`, the numbers block is
+followed directly by the entry's stop line and its question (the pipeline skill, the `stop` entry): not
+by the sentence that no structure is proposed, and not by a request to the borrower. In a chat on one
+lead that reads no queue no stop is shown or recorded: the step ends with the sentence above. To "Stop
+it" there, say in one line that a stop is decided from the brief ("Show my leads").
 
 If `policy_fit` returns no structure because a checklist item is open (`structure_held` is
 "open_item"; every rule may be met): paste the numbers block as it is, then say "No structure is
@@ -235,10 +241,12 @@ the pipeline skill says ("A notice with an answer").
 ### R. The request to the borrower
 The server offers it (`request_to_borrower` with `offered: true`, in `opportunity_status` and, after
 the numbers, in `policy_fit`; `proposals` in `workbench_view`): when a checklist item is open (no
-document has arrived for it), or when rule 5.1 or 5.3 is an Exception after the numbers. It also
+document has arrived for it), or when rule 5.1 or 5.3 is an Exception after the numbers (not when it
+recommends a stop for the lead: there is nothing left to ask). It also
 offers a reminder, when a message to the borrower has had no reply for the set number of days,
-and a second request, when a reply did not bring the document asked for. Both are shown and sent
-like a request: the server's text, the RM's word on that text.
+and a second request, when a reply did not bring the document asked for; and for a lead the RM has
+stopped, the message that tells the borrower (kind `stop_message`). All are shown and sent
+like a request: the server's text, the RM's word on that text. A stop message always waits for the RM.
 Beside a second request the server may propose a call (`call_proposal`): the pipeline skill's
 `request` entry says how it is shown and what "Set up the call" does. When you work on one lead
 outside the queue, show and handle it the same way; nothing follows the call line there.
@@ -280,7 +288,10 @@ day 2: the end of day 1, with two replies waiting in the mailbox. And `/reset-op
 and `/reset-opportunities day-3 confirm` set them to the start of day 3: the end of day 2, with
 one reply waiting in the mailbox. And `/reset-opportunities proactive-1` and
 `/reset-opportunities proactive-1 confirm` set them to the start of the proactive day: Monday,
-December 7, 2026, with two leads read before the RM came in and no mail waiting. In the desktop app the chat of that confirm then shows a card that opens the day's chat ("Open the day"). Plain `/reset-opportunities`
+December 7, 2026, with two leads read before the RM came in and no mail waiting. In the desktop app the chat of that confirm then shows a card that opens the day's chat ("Open the day").
+`/reset-opportunities proactive-2` and `/reset-opportunities proactive-2 confirm` are a start for tests: day 2 of
+the same demo, Wednesday, December 9, 2026, as the main day 1 leaves it. In the demo itself day 2 follows day 1 on
+"Keep me updated" (the pipeline skill), with no reset. Plain `/reset-opportunities`
 resets the three leads of the per-lead runs, as before. When the RM asks to reset, give the
 commands with what each does, and do not choose for the RM.
 After a note that the RM ran it, everything earlier in the chat about any lead no longer holds: read the
