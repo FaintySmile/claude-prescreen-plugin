@@ -1082,3 +1082,42 @@ test('[stage 2, 4.1] the question of 1.3, the time question and the rule questio
   await pass(5)
   expect(said.length).toBe(n + 1)
 })
+
+// ------------------------------------------------------------------ Dec 14, after stage 2: the hint line under a question
+
+test('[Dec 14, 6.4] a reply that ends with a hint line leaves a question open, though the chat has seen the line in results', OPTIONS, async ($, on) => {
+  const now = day()
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  const LEAD = 'Falls City Catering Company, Inc.: Reply received December 7, 2026. Ready for the numbers.'
+  const STRUCTURE = 'Say "Approve the structure" or "Send it back".'
+  const CALL = 'Say "Send it" or "Set up the call".'
+  const RULE = 'Say "Yes" or "No".'
+  const CONTEXT = 'Great Lakes Print & Packaging, Inc. has not replied for 7 days to the request of November 30, 2026.'
+  // every new line of the server, in the result that carries it, beside the closing line of the same entry
+  const results: [string, unknown][] = [
+    ['batch_status', { finished: true, lead_line: LEAD, next_line: NEXT_AS, queue: [{ kind: 'numbers', next_line: NEXT_AS, hint_line: STRUCTURE }] }],
+    ['record_decision', { decision: {}, approved_line: 'The structure for Falls City Catering Company, Inc. is approved.' }],
+    ['borrower_request', { offered: true, kind: 'second_request', context_line: CONTEXT, hint_line: CALL }],
+    ['pipeline_brief', { next_line: RULE_NEXT, queue: [{ kind: 'rule', question: RULE_QUESTION, next_line: RULE_NEXT, hint_line: RULE }] }],
+  ]
+  for (const [tool, result] of results) {
+    now.result = result
+    await $.tool.call({ tool: `mcp__plugin_prescreen_prescreen__${tool}` })
+  }
+  const asks: [string, string][] = [
+    ['Go ahead.', `${LEAD}\n\nShall I record the structure as approved, or send it back?\n\n${STRUCTURE}`],
+    ['Approve the structure.', `${CONTEXT}\n\nShall I send the second request or set up the call?\n\n${CALL}`],
+    ['Send it.', `Sent to Sandra K. Villarreal, December 7, 2026.\n\n${RULE_QUESTION}\n\n${RULE}`],
+  ]
+  let n = 0
+  for (const [line, reply] of asks) {
+    await turn($, line, reply)
+    now.status = GIVEN(DAY, [`ntc_h${++n}`])
+    await pass(55)
+    expect(said.length).toBe(n - 1) // the question is open: nothing yet
+    await pass(10)
+    expect(said.length).toBe(n) // and after idle_seconds, by itself
+    await turn($, 'Check in', ARRIVAL)
+  }
+})

@@ -27,7 +27,8 @@ numbers are the exception: step 4 always shows the server's numbers block.
    So is the brief of the pipeline skill: paste it as it is; its figures need no source added. So are
    that skill's closing line and closing summary, its greeting and first-step line, the lines of its
    notices and its background line, the texts of a call proposal, the call line, the rule question,
-   the rule line and the lines of the reminders sent under the rule.
+   the rule line and the lines of the reminders sent under the rule, the lead line, the context line, the
+   hint line and the line that the structure is approved.
 2. **`decision_target` is copied, never built.** Take it from `exceptions[]`,
    `review.pending_confirmations[]` or `review.idp_blocks[]` exactly as returned.
 3. **Decisions are the RM's.** Call `record_decision` only after the RM said so in this chat, with
@@ -38,7 +39,7 @@ numbers are the exception: step 4 always shows the server's numbers block.
    under the RM's name. When the RM says it is done there (or answers with a figure you asked about),
    read the state again (`opportunity_status`; for the figures, `workbench_view` with `compact: true`)
    and record **only what is still open**. Never record a decision twice; the plugin refuses a target the
-   server is no longer asking about.
+   server is no longer asking about. Write nothing between that read and the records (rule 9).
 5. **A figure is confirmed only after the RM saw its page.** Give `review_link` with `actor` =
    "${user_config.rm_name}" (the page then has its buttons): the documents, each figure outlined on its
    page, no account needed. The RM may press the button there or answer in chat. If the RM confirms in
@@ -64,6 +65,10 @@ numbers are the exception: step 4 always shows the server's numbers block.
    Between tool calls write nothing about your own mechanics: not which skill or tool you are loading
    or calling, and not what you are reading, fetching or recording at that moment. What a step or a rule
    tells you to say is not meant by this and stays.
+   The RM sees every line you write between two tool calls. This holds above all where you read the state
+   again before you record, and where you make a read for the closing line: make the read and the calls
+   after it with no text between them, not what you found either ("Both still open; recording.", "Plain
+   read for the closing line.").
 10. **A request to the borrower is the server's text and the RM's decision.** Show it as returned:
     recipient, subject and body, unchanged. Send it only after the RM said so in this chat, about
     that text ("Send it"). One answer may approve several requests ("Send them all") when the text of
@@ -71,6 +76,11 @@ numbers are the exception: step 4 always shows the server's numbers block.
     (A reminder under the RM's rule is the server's send, not yours: the pipeline skill, the `rule` entry.)
     Never offer a request the server did not offer, never word one yourself, and never suggest how a
     deal could be made to fit.
+11. **A link is never written bare.** Every link (URL) a tool returns goes into the reply as a markdown
+    link behind a word: `[the review page](<review_link>)`, `[the page](<evidence_url>)`,
+    `[Word](<links.docx>)`, `[PDF](<links.pdf>)` and `[the IDP page](<idp_review_url>)`. Copy the address
+    whole: do not change, shorten or rebuild it. An e-mail address in a recipient is not a link: a
+    message is shown as returned.
 
 ## The steps
 
@@ -129,11 +139,11 @@ suggested answer: accept a hand-written document as usable; leave out a page tha
 You may record the suggestion with `suggest_decision` (`target` = the exception's `decision_target`,
 `decision`, `why` = the reason code and its evidence in a line). Then give the RM the `review_link`
 (`actor` = "${user_config.rm_name}") in one line of its own, saying only that the documents can be
-seen there (e.g. "The documents are on the review page: <link> (valid for an hour)."): the page shows
+seen there (e.g. "The documents are on [the review page](<link>) (valid for an hour)."): the page shows
 each questioned document, page by page, under its question, and the RM looks before deciding. Then
 one question: whether to decide them so (e.g. "Accept the PFS and leave out the K-1?"). Record what
-the RM says (rule 3); if the RM pressed the buttons on the page instead, rule 4. A hand-written
-document was read by IDP already: accepting it changes nothing in the read and needs no new run.
+the RM says (rule 3); if the RM pressed the buttons on the page instead, rule 4. If you read the state
+again before you record, write nothing there (rule 9). A hand-written document was read by IDP already: accepting it changes nothing in the read and needs no new run.
 
 **3b. Figures** (`review.pending_confirmations[]`; `attention[]` in `workbench_view` with `compact:
 true`): fields in use that need the RM's eyes. On a hand-written PFS these are six: business income,
@@ -142,7 +152,7 @@ and source (document, page), give the `review_link` (rule 5), and ask one questi
 page. They may be asked before the PFS is accepted; ask them after 3a all the same. Record the RM's
 answer (rule 3); if the RM pressed the button on the page instead, rule 4.
 When the RM answers about the figures, read `workbench_view` (`compact: true`) first, whatever the
-answer says. Record only the figures still in `check_run.review.pending_confirmations[]`. If none
+answer says, and write nothing between that read and the records (rule 9). Record only the figures still in `check_run.review.pending_confirmations[]`. If none
 is pending, record nothing and say only that the figures are confirmed. A date goes in `value` as
 text in quotes ("2026-10-30"). Do not tell the RM about a refused call or about the plugin.
 The review page of 3a also carries the Confirm buttons of the figures, and the RM may have pressed
@@ -207,8 +217,11 @@ and the numbers were presented, ask one question: approve the structure or send 
 approves: `record_decision` with target `{"type": "structure"}`, decision `confirm` and `reason` =
 `structure.one_line`; to send it back, `dispute` with the RM's reason. That only writes the opportunity
 log; nothing is sent. The server refuses an approval before the review is clear
-(`structure_not_offered`). Then say in one line that the structure is approved and recorded; add that
-the next step is the memo, unless the pipeline skill's `memo` entry for the lead says `background`.
+(`structure_not_offered`). After an approval, paste the `approved_line` of the result as the first line of
+the reply. If the result carries none, or the RM approved on the review page and you record nothing, say
+in one line that the structure is approved and recorded. Add that the next step is the memo, unless the
+pipeline skill's `memo` entry for the lead says `background`. Under the mode `background` the line still
+comes first, before the background line.
 Do not repeat the structure's figures there: they were shown, with their sources, before the RM
 approved. When you work from the queue of the pipeline skill, do not stop there: the queue's next
 entry follows in the same reply, as that skill's `memo` entry says: the question whether to draft the
@@ -234,8 +247,11 @@ about to expire or that a call would help: the brief and the message say it.
 "What is <borrower> waiting for?" → `opportunity_status`: say the count, the open item
 (`waiting_for`), and, only when `request_to_borrower.offered` is true, that a request to the borrower
 is ready.
-"Show me the request" → `borrower_request`. Paste the recipient, the subject and the body as
-returned. One question: send it or not.
+"Show me the request" → `borrower_request`. When the result carries a `context_line`, paste it first, as
+returned, with no heading of your own above it. Then the recipient, the subject and the body as
+returned. One question: send it or not. End the reply with the `hint_line` of the result, when it
+carries one, under your question. When the numbers of a lead end with no structure and you go on to this
+step, that line ends the reply, not the one of the queue's entry.
 When you come from the queue of the pipeline skill, show the request without waiting for "Show me
 the request": the RM has asked for the leads to be worked through.
 "Send it" → `send_borrower_request` with `request_id`, `to`, `subject` and `body` as returned and

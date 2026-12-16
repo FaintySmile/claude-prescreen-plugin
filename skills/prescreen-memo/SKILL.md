@@ -200,12 +200,15 @@ observation appears.
 
 Between tool calls write nothing about your own mechanics: not which skill or tool you are loading
 or calling, and not what you are reading, fetching or recording at that moment. What a step or a rule
-tells you to say is not meant by this and stays.
+tells you to say is not meant by this and stays. The RM sees every line you write between two tool
+calls: write nothing where you fetch what the memo needs, and nothing where you make the read for the
+closing line (item 4; not "Plain read for the closing line.").
 
 1. `draft_memo` with `opportunity_id`, the markdown and `actor` = "${user_config.rm_name}".
 2. Resolve `unsourced_figures` as above and redraft if needed.
 3. Send one closing message with exactly four things:
-   - the two links (`links.docx`, `links.pdf`; valid for an hour, no token needed);
+   - the two links as `[Word](<links.docx>)` and `[PDF](<links.pdf>)` (valid for an hour, no token
+     needed), never as bare addresses (the pre-screen skill, hard rule 11);
    - the ask to the credit officer, as section 9 of the memo words it;
    - the sentence on what was sent, as `memo_parts` gives it;
    - one line: "Sections 7 and 8 hold the standard items." If the RM asked for a row earlier in this
@@ -218,7 +221,7 @@ tells you to say is not meant by this and stays.
    or a walk through what the memo contains. One exception: if you stated something wrongly earlier in
    this chat, add a single line that starts with "Correction:" and gives the right statement with its
    source. Nothing else follows the four items, with one exception: in a chat where the pipeline
-   skill has pasted a brief, the reply ends as that skill's step 3 says under "The closing line" (the
+   skill has pasted a brief or a lead line, the reply ends as that skill's step 3 says under "The closing line" (the
    server's line, or your one line when only declined entries are left), after a "Correction:" line
    if there is one.
 

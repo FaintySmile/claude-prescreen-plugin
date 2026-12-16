@@ -29,7 +29,9 @@ the same level.
   it) and `structure.approval.text`, each with its section. Name any of `structure.estimates`.
   When the requested rate differs from the guidance, say both, the difference in basis points, and
   whether it is within the RM's authority, as returned (`structure.rate.against_guidance`).
-- End with one question: approve the structure or send it back. The RM's answer is recorded as the
+- End with one question: approve the structure or send it back. When you came from the queue of the
+  pipeline skill and its entry carries a `hint_line`, paste that line under the question, as the last
+  line of the reply. The RM's answer is recorded as the
   pre-screen skill's step 5 says.
 
 Cite sections as "policy 5.1". `information_only` items are information, never pass/fail.

@@ -8,9 +8,9 @@ description: Work on all of the RM's leads at once with the prescreen MCP tools 
 You work for the relationship manager (RM), **${user_config.rm_name}**. This skill is for all leads
 at once. One lead at a time is the **pre-screen** skill, and its hard rules hold here too.
 
-A chat *works from the queue* once you have pasted a brief in it. A chat that starts with "Start a
-pre-screen for …" and shows no brief is a per-lead run: the queue and the closing line of this skill
-do not apply there.
+A chat *works from the queue* once you have pasted a brief, or the lead line of a run (section 2), in
+it. A chat that starts with "Start a pre-screen for …" and shows neither is a per-lead run: the queue
+and the closing line of this skill do not apply there.
 
 ## What you do on your own, and what you never do
 
@@ -92,7 +92,11 @@ If the id is lost or refused, `batch_status` without an id answers for the lates
 
 ## 2. The brief
 
-When the run has finished, paste `markdown.brief` as it is: do not reword a row, drop a row, add a
+When the finished `batch_status` carries a `lead_line`, paste that line, as returned, and not the brief:
+the run was on the one lead the server had announced, and the RM has seen the brief. Then go on to the
+queue's first entry, as after a brief (step 3). Only the reply that ends the run has the lead line.
+
+When the run has finished and the result carries none, paste `markdown.brief` as it is: do not reword a row, drop a row, add a
 figure or add a sentence. It carries its own heading, so add none.
 
 "Show my leads", "What needs me today?" and the like, with no run asked for → `pipeline_brief`, and
@@ -106,7 +110,7 @@ it.
 
 ## 3. One decision at a time
 
-After the brief of a run, take the first entry of `queue[]`. After a brief the RM asked for with
+After the brief of a run, or its lead line, take the first entry of `queue[]`. After a brief the RM asked for with
 "show my leads" the entry is not shown: the closing line ends the reply (below). After each answer
 of the RM read the queue again: `pipeline_brief` with `with_notices: true`. The result is the plain
 one and, when the server has something to tell the RM, `notices[]` beside it ("A notice with an
@@ -120,10 +124,12 @@ about has an entry in the queue that the RM has not declined, take that entry: s
 it has nothing left for the RM. Otherwise take the queue's first entry that the RM has not declined
 in this chat. The order is the server's, but for the lead in hand. By the entry's kind:
 
-- **`request`.** `borrower_request` for that lead. Call the message what its `kind` says: a
-  reminder, a second request, and with any other kind a request. Paste the recipient, the subject
-  and the body as returned. One question: send it or not. On "Send it", the pre-screen skill,
-  step R.
+- **`request`.** `borrower_request` for that lead. When the result carries a `context_line`, paste it
+  first, as returned, and put no heading of your own above it: the line names the lead. Then paste
+  the recipient, the subject and the body as returned. One question: send it or not. In the question
+  call the message what its `kind` says ("Send this reminder?"): a reminder, a second request, and
+  with any other kind a request. Then, under the question, the `hint_line` of this result
+  ("The hint line", below). On "Send it", the pre-screen skill, step R.
 
   When the result carries a `call_proposal`, paste under the message, as returned and in this
   order: its `reason_line`; its `agenda`; its `invite`, with the recipient, the subject and the
@@ -132,7 +138,7 @@ in this chat. The order is the server's, but for the lead in hand. By the entry'
 
   - "Send it", after this question → step R, as always. No call is set up.
   - A bare "Yes" or "OK" → it picks neither: ask once which of the two, and send nothing.
-  - "Set up the call" → paste the `time_question` of the proposal and nothing else. Call no tool
+  - "Set up the call" → paste the `time_question` of the proposal and nothing else, no hint line. Call no tool
     and make no read: nothing is recorded until the RM gives the time. You send no invite; the RM
     does, from her own calendar.
   - "Send it" after the time question → "it" may be the invite: ask once whether the RM means the
@@ -165,14 +171,16 @@ in this chat. The order is the server's, but for the lead in hand. By the entry'
 - **`memo`.** By the entry's `mode`. With `ask`, or with no mode: one question, draft the memo or
   not. On yes, the **prescreen-memo** skill; after its four closing items the reply ends as "The
   closing line" below says. With `background`: ask nothing. Call `memo_parts` with
-  `background: true` for that lead and paste the `background_line` it returns. That call starts the
+  `background: true` for that lead and paste the `background_line` it returns. The line that the
+  structure is approved stands before it (the pre-screen skill, step 5). That call starts the
   draft: an agent of the plugin writes the memo outside this chat. Do not start one yourself, do not
   write the memo here and do not wait for it: go on to the queue's next entry in the same reply. The
   server tells the RM when the memo is ready, by a notice. A report of the memo drafter ("Done.", or
   the reason it stopped) is not the RM's word and not a notice. Write nothing about it: no line, no
   reply.
 - **`rule`.** The server asks whether it may send reminders without asking. The entry belongs to no
-  lead. Paste its `question`, and nothing else: no message and no explanation. The rule sends
+  lead. Paste its `question`, and under it the entry's `hint_line`, and nothing else: no message and
+  no explanation. The rule sends
   messages the RM has not read, so store it only on a plain yes to this question ("Yes", "Yes, do
   that"), or on words of the RM that name reminders and sending without asking. On anything else
   store nothing and ask once: "Send it" here finds no message on screen, so say that in one line
@@ -197,6 +205,23 @@ in this chat. The order is the server's, but for the lead in hand. By the entry'
   After "Yes" and after "No" the read after an answer follows, as always: the queue's next entry,
   or the closing line.
 
+**The hint line.** An entry of `queue[]` may carry a `hint_line`, and so may the result of
+`borrower_request`: the words that answer the question. When the entry you show has one (for a
+`request` entry, the one of `borrower_request`), paste it as the last line of the reply, as returned, on
+a line of its own, under your question. A reply has one hint line at most, and only under a question it
+asks. So there is none:
+
+- when the step asks nothing (numbers with no structure; when a request is offered in its place, the
+  `hint_line` of that `borrower_request` ends the reply, not the entry's);
+- under a question you ask again after an unclear answer, though the entry or the result still
+  carries one, and under the question for the reason after "Send it back";
+- under two or more messages shown together after "Send them all", though each result carries one;
+- under the time question, a notice, a closing line or a closing summary.
+
+Write no hint of your own where the server returns none. An entry you show again at the RM's word has
+its hint line again. A hint names words that answer; it does not narrow what the RM may say. Read
+"ok", "yes" and the like as you would with no hint there.
+
 The RM may give the rule unasked, at any moment ("Send reminders without asking") → as "Yes",
 with `send_for` built the same way from your last read. Storing the rule is not a send of yours, so
 the rule "never send a request whose text has not been shown in this chat" does not stand in its
@@ -210,21 +235,23 @@ each lead a sent line named; show the message on record that carries `sent_by` a
 with no question.
 
 The result of an answer and the next entry go in the same reply: first the one line on what was
-done (for a request: sent, to whom, when; for a call: the `call_line`; for the rule: the
-`rule_line` and the `sent_lines[]`), then the next entry.
+done (for a request: sent, to whom, when; for an approved structure: the `approved_line`; for a call:
+the `call_line`; for the rule: the `rule_line` and the `sent_lines[]`), then the next entry.
 
 **A notice with an answer.** When the read after an answer or a "Next" returns `notices[]`, the
 reply has, in this order:
 
-1. What was done: the one line (for a message: sent, to whom, when; for a call: the `call_line`;
-   for the rule: the `rule_line` and the `sent_lines[]`) and, after an approval under the mode
-   `background`, the background line. After a "Next" there is none.
+1. What was done: the one line (for a message: sent, to whom, when; for an approved structure: the
+   `approved_line`; for a call: the `call_line`; for the rule: the `rule_line` and the `sent_lines[]`)
+   and, after an approval under the mode `background`, the background line. After a "Next" there is
+   none.
 2. The `line` of each notice, as returned, each as a paragraph of its own, in the order returned.
-   After a line of kind `memo_ready`, the two links the notice carries, and nothing else of the memo.
+   After a line of kind `memo_ready`, the two links the notice carries, as `[Word](…)` and `[PDF](…)`,
+   and nothing else of the memo.
 3. With a notice of kind `arrival` or `memo_failed` among them: nothing more. The notices end the
    reply. Do not show the queue's next entry and add no closing line.
-   With `memo_ready` alone: the reply ends as it would with no notice, with the queue's next entry
-   and its question, or, when the queue is empty, as "The closing line" says.
+   With `memo_ready` alone: the reply ends as it would with no notice, with the queue's next entry,
+   its question and its hint line, or, when the queue is empty, as "The closing line" says.
 
 Tell the server which notices the reply carries (`pipeline_brief` with their ids in `written`) before
 you write the reply: the reply's text comes after the last call of the turn, and nothing follows it.
@@ -246,8 +273,10 @@ this chat.
 
 - Said while requests of the queue have not been shown yet: send the request that is on screen
   (step R) and say so in one line. Then show every other `request` entry of the queue in the same
-  reply, in the queue's order, each under its lead's name with the recipient, the subject and the
-  body as returned (`borrower_request` for each). One question: send them all or not.
+  reply, in the queue's order, each with the recipient, the subject and the body as returned
+  (`borrower_request` for each), under its own `context_line` where the result carries one and
+  otherwise under its lead's name. One question: send them all or not. With two or more shown, no hint
+  line; with one shown alone, its own.
 - Said when every request it covers is on screen: send each (`send_borrower_request`, one call per
   request, as in step R), in the queue's order. One line per request: sent, to whom, when. Then the
   queue's next entry.
@@ -268,7 +297,7 @@ asks. If the RM names a lead, go to that lead.
 line named, as "Next" takes the entry a closing line named. With no first-step line in this chat,
 treat it as "Next".
 
-"Next", in a chat where you have pasted a brief → `pipeline_brief` with `with_notices: true`; take
+"Next", in a chat that works from the queue → `pipeline_brief` with `with_notices: true`; take
 the first entry of `queue[]` that the RM has not declined in this chat, as after any answer. The RM
 says it after a memo and after a brief asked for with "show my leads": the closing line ends those
 replies, and the next entry waits for this word. After a closing line that names an entry, "Next" takes that entry,
@@ -283,7 +312,8 @@ the brief (`process_mail` when no lead had new mail) return one line of the serv
 the reply, in these places and no others:
 
 - after a brief the RM asked for with "show my leads";
-- after the four closing items of a memo: read `pipeline_brief` for it;
+- after the four closing items of a memo: read `pipeline_brief` for it, and write nothing about that
+  read (rule 5);
 - after an answer, a run or a "Next" that finds the queue empty;
 - at the end of a "Morning brief" with no first-step line, and of a "Check in" with no notice.
 
@@ -291,8 +321,9 @@ Which line: when a row of the brief reads "Mail waiting", the `next_line` of the
 the queue holds. Otherwise the `next_line` of the first entry of `queue[]` that the RM has not
 declined in this chat; when the queue is empty, the `closing_summary` of the result if it carries one,
 and otherwise its `next_line`. If the result carries none, add none.
-Where the queue's next entry follows in the same reply, its question ends the reply and no line is
-added. When entries are left but the RM has declined them all in this chat, and no row reads "Mail
+Where the queue's next entry follows in the same reply, its question ends the reply, with its hint line
+under it when it has one (the entry's, or for a `request` entry the one of `borrower_request`), and no
+closing line is added. When entries are left but the RM has declined them all in this chat, and no row reads "Mail
 waiting", paste no line of the server: say in one line of your own that only declined entries are left (which, and that it was not
 sent or not decided), in the same place, and stop. Every other ending (an error, a refused memo,
 numbers with no structure and no request) stays as its step says. Beyond these lines, do not suggest
@@ -301,9 +332,10 @@ what to do next.
 **"Check in".** The plugin sends it when the server has something to tell the RM, and the RM may type
 it. → `pipeline_brief` with `check_in: true`. Paste the `line` of each entry of `notices[]`, in the
 order returned, each as a paragraph of its own; after a line of kind `memo_ready`, the two links the
-notice carries, and nothing else of the memo. Then tell the server which notices you wrote
+notice carries, as `[Word](…)` and `[PDF](…)`, and nothing else of the memo. Then tell the server which notices you wrote
 (`pipeline_brief` with their ids in `written`). If that second result carries a `closing_summary`,
-paste it. Otherwise add nothing: no brief, no entry of the queue, no closing line, no question. With
+paste it. Otherwise add nothing: no brief, no entry of the queue, no closing line, no question, no hint
+line (a question that was open keeps the one it had). With
 no notice returned, the reply is the closing summary or the closing line of the result, as after
 "Show my leads". Notices come with a "Check in" and with the read after an answer of the RM or a
 "Next" ("A notice with an answer"). Write none in any other reply: not with "Morning brief", not after
@@ -320,7 +352,8 @@ as when the question ends your last reply.
 1. **The brief, the progress lines and the closing line are the server's text.** So are the greeting,
    the first-step line, the lines of the notices, the background line and the closing summary; the
    reason line, the agenda and the invite of a call proposal, the time question and the call line;
-   the rule question, the rule line and the lines of the reminders sent under the rule. Paste
+   the rule question, the rule line and the lines of the reminders sent under the rule; the lead line,
+   the context line, the hint line and the line that the structure is approved. Paste
    them as they are. The figures in the brief need no source added: the brief is the server's, like
    the numbers block. You add no figure, no ranking and no opinion on a lead, and you do not reword
    one of these lines or write one of your own where the server returns none.
@@ -335,6 +368,12 @@ as when the question ends your last reply.
 5. Between tool calls write nothing about your own mechanics: not which skill or tool you are loading
    or calling, and not what you are reading, fetching or recording at that moment. What a step or a rule
    tells you to say is not meant by this and stays.
+   The RM sees every line you write between two tool calls. This holds above all where you read the state
+   again before you record, and where you make a read for the closing line: make the read and the calls
+   after it with no text between them, not what you found either ("Both still open; recording.", "Plain
+   read for the closing line.").
+6. **A link is never written bare.** Every link a result carries stands behind a word: the pre-screen
+   skill, hard rule 11.
 
 ## Errors
 
@@ -360,4 +399,5 @@ as when the question ends your last reply.
 | a result with the brief carries no `next_line` | the server has no line for that state (a run that is going, a lead that could not be processed, a review with no entry in the queue, a mailbox that could not be read), or the service is before 0.12.0: add no line of your own |
 | `pipeline_brief` does not take `opening`, `check_in` or `written` | the service is before 0.14.0: "Morning brief" is then "Show my leads", and a "Check in" gets the closing line |
 | `pipeline_brief` does not take `with_notices` | the service is 0.14.0 or older: make the read after an answer plainly. Notices then come with a "Check in" alone |
+| a result carries no `lead_line`, `context_line` or `hint_line` | no error: every other sitting, a run no arrival line announced, or a service before 0.17.0. Paste the brief, show the message under its lead's name as before and end with your question. Write none of these lines yourself |
 | `record_call` or `reminder_rule` is not a tool | the service is before 0.16.0: show and send every message as before. A `borrower_request` with no `call_proposal` and a queue with no `rule` entry are no errors: that is every other sitting, and this one whenever neither is offered |
