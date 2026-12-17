@@ -88,7 +88,8 @@ chat. The move cannot be taken back.
 
 Which lines move the day:
 
-- The words and nothing else → the call of step 1, always, whatever `has_next` says.
+- The words and nothing else → the call of step 1, always, whatever `has_next` says. One exception: when the
+  last move asked for in this chat is unfinished, the read of "After an unfinished move" (below) comes first.
 - A line without the words that may mean the same ("That's all for today", "See you Wednesday") → ask
   once, `Shall I move on to the next day?`, and move only on a plain yes. Ask it only when the `day` of
   your last read of the brief has `has_next` true; otherwise it is an ordinary line, and you ask nothing.
@@ -107,12 +108,45 @@ Ask that question once for a line; after a "No", say nothing more about it.
    `refusal_line=`), paste that line as the whole reply and stop: start no chat, make no read, add
    nothing. If it is refused with no line (`not_available`), say in one line that there is no next day
    here. After a refusal a question of yours that was open stays open.
-3. If it succeeded, open the new day's chat as "Open the day" says, with the `title` of the result in
+3. If it succeeded, and its `status` is not `running`, the mail is read: open the new day's chat as "Open the day" says, with the `title` of the result in
    the place of the date: the same call, the same arguments, the same one line
    (`The day's chat is open: <title>.`), and the same lines if the app refuses, shows a card or has no
    tool that starts a chat. The call of step 1 is the one call of the pre-screen server in this reply.
+4. If it succeeded with `status: "running"`, the day has moved and the mail is still being read:
+   1. Write one line, with the `title` of the result:
+      `I am moving on to <title> and reading the mail that came in.`
+   2. Call `batch_status` with the `batch_id`, and the `done` count and the `line_no` you saw last, until
+      `finished` is true, as in section 1, but write no progress line on your own. If Claude Code asks you
+      meanwhile to say what you are doing, write the `progress_line` of the last result and nothing else.
+   3. Then open the new day's chat as step 3 says, with that `title`. Paste no brief and take no entry of
+      the queue, though the finished result carries them. A lead that failed does not hold the chat back:
+      the new chat's brief has it with the server's reason.
 
-The reply is that one line. Paste no summary and no brief, read no lead and say nothing about what the
+   Stop waiting when the `progress_line` says that the run has been going for 10 minutes or more ("Running
+   for 10 min."), or when `batch_status` fails twice in a row. Start no chat then and write:
+   `The mail is still being read. Open a new chat and type "Morning brief" in a few minutes.`
+5. If the call brings no answer (a timeout, a broken connection), or an error that is no refusal of step 2 (the
+   mail could not be placed or seen), do not call `next_day` again in this reply and say nothing of the error.
+   Read `pipeline_brief` plainly, once, and compare its `day` with the `day` of the last brief read in this
+   chat before the call:
+
+   | The read | You |
+   |---|---|
+   | brings no answer | One line, and no chat: `The service does not answer. Say "Keep me updated" to try again.` |
+   | `day` is later | The move went through. Call `batch_status` without an id. Finished: open the chat at once, as step 3 says. Not finished: go on as step 4 from its line, with the `batch_id` of that result. The title is the `title` in `day` |
+   | `day` is the same | One line, and no chat: `The day did not move. Say "Keep me updated" to try again.` |
+   | no brief was read in this chat before the call | One line, and no chat: `Open a new chat and type "Morning brief".` |
+
+   After a line "to try again" a question of yours that was open stays open, as after a refusal.
+
+**After an unfinished move.** A move is unfinished in this chat when your last reply on it was a line "to try
+again" or "The mail is still being read. …", or when the RM stopped that reply before its last line. On "Keep
+me updated" then, read `pipeline_brief` plainly first. If its `day` is later than before that move was asked for,
+go by the row "`day` is later" of step 5 and do not call `next_day`: the move came through late, and a second call
+would move the day once more. If it is the same day, go on with step 1.
+
+Steps 4 and 5 and an unfinished move add the lines and the reads they name, and nothing else. But for them the
+reply is that one line. Paste no summary and no brief, read no lead and say nothing about what the
 next day holds: the opening is written in the new chat. A question of yours that was open in this chat
 is closed by a move that succeeded; do not go back to it. When the app later tells you that the new chat
 has ended a turn, answer as "Open the day" says.
@@ -128,7 +162,8 @@ step 2 with the brief it returns.
 Then call `batch_status` with the id, and the `done` count and the `line_no` you saw last, until
 `finished` is true. Each time the server's `progress_line` differs from the last one you wrote, write
 it as one line of its own. While the run is going write nothing else: no figure, no remark on a
-lead, no guess at the result, and no line of your own about the wait.
+lead, no guess at the result, and no line of your own about the wait. (The run of a move of the day is
+followed without the progress lines: "Keep me updated", step 4.)
 
 A lead that failed is in the brief with the server's reason. Do not run it again on your own.
 If the id is lost or refused, `batch_status` without an id answers for the latest run.
@@ -164,7 +199,8 @@ all and carry no notice: the reply to "Set up the call" (the time question alone
 you only ask the RM again what she means, ask for a missing or unclear time, or tell her of a refusal
 of the server; the reply to the time said again, the rule given unasked or the rule taken back
 while a question of yours was open (the `request` and `rule` entries below); the reply to "Keep me
-updated", whatever its end; a reply in which you ask "By when?", what is next, which item, what is
+updated", whatever its end, but for the reads its steps 4 and 5 and an unfinished move name, which are plain
+and carry no notice either; a reply in which you ask "By when?", what is next, which item, what is
 meant, which lead, or whether to move on to the next day; your one line to a relayed line, or that no
 stop is recommended for a lead; and the reply to a report on a call given unasked, or to the day of a
 promise said again, while a question of yours was open (the `call_followup` entry). When the lead the answer was
@@ -277,6 +313,10 @@ in this chat. The order is the server's, but for the lead in hand. By the entry'
 - **`document_questions`, `figures`, `idp_hold`.** The pre-screen skill, step 3 (3a, 3b, "What IDP
   held back"), for that lead. The run has pulled, read and checked the lead: do not pull again and
   do not go back to steps 1 and 2.
+  One hold asks nothing: a debt schedule with another number of loans than were read (`can_acknowledge` is
+  false). Name it as that step says and end the reply with the closing line of the next entry. Once shown, the
+  entry counts as passed over in this chat, as after a "Not now"; the RM can still name the lead to see it
+  again. If other holds stand on the same lead, name this one first and ask about the others as always.
 - **`numbers`.** The pre-screen skill, steps 4 and 5, for that lead: the numbers block, then the
   structure, and one question, approve or send back. Do not wait for "Run the numbers".
 - **`structure`.** The pre-screen skill, step 5: one question, approve or send back.
@@ -429,6 +469,8 @@ the reply, in these places and no others:
 - after the four closing items of a memo: read `pipeline_brief` for it, and write nothing about that
   read (rule 5);
 - after an answer, a run or a "Next" that finds the queue empty;
+- after a hold that asks nothing (the `idp_hold` entry, a loan that was not read): the line of the next entry;
+  with no other entry left, no line;
 - at the end of a "Morning brief" with no first-step line, and of a "Check in" with no notice.
 
 Which line: when a row of the brief reads "Mail waiting", the `next_line` of the result, whatever
@@ -469,8 +511,9 @@ as when the question ends your last reply.
    the rule question, the rule line and the lines of the reminders sent under the rule; the lead line,
    the context line, the hint line and the line that the structure is approved; the since line; the stop
    line and the stopped line; the question of a `call_followup` entry, the promise line and the outcome
-   line; and the line of a refused `next_day`. Paste them as they are. (Two lines of your own have fixed
-   words: `Shall I move on to the next day?` and `By when?`) The figures in the brief need no source added: the brief is the server's, like
+   line; and the line of a refused `next_day`. Paste them as they are. (Six lines of your own have fixed
+   words: `Shall I move on to the next day?`, `By when?`, and the four of "Keep me updated": the line that you are
+   moving on, the line that the mail is still being read, and the two lines "to try again".) The figures in the brief need no source added: the brief is the server's, like
    the numbers block. You add no figure, no ranking and no opinion on a lead, and you do not reword
    one of these lines or write one of your own where the server returns none.
 2. **"Preliminary" is the server's word.** It means a figure behind the value waits for the RM's
@@ -510,6 +553,8 @@ as when the question ends your last reply.
 | `rule_stored` | a no to a rule that is stored: ask whether the RM wants to take it back, and record nothing |
 | the plugin refuses `reminder_rule` ("only on the RM's own line in this chat") | the reply does not answer a line of the RM: say in one line that you need the RM's own word in this chat, and record nothing |
 | `no_next_day`, `day_busy` | the day does not move: paste the `refusal_line` of the result as the whole reply and start no chat. A question of yours that was open stays open |
+| `next_day` answers `status: "running"` | no error: the day has moved and its mail is still being read. "Keep me updated", step 4 |
+| `next_day` gives no answer, or an error with another code than these rows (`mail_not_in_sight`, `mail_not_placed`, `gmail_*`) | "Keep me updated", step 5: one plain read of the brief, and no second call in this reply |
 | `not_available` (of `next_day`) | the sitting has no days: say in one line that there is no next day here |
 | `stop_not_offered` | the server recommends no stop for that lead: say so in one line and record nothing |
 | `promise_in_the_past` | the date is before the server's today: say so in one line and ask again by when. Make no read |
@@ -519,7 +564,8 @@ as when the question ends your last reply.
 | `item_not_open` | the item named is not open on that lead: say so in one line and record nothing |
 | the plugin refuses `next_day`, `stop_opportunity` or `record_call_outcome` ("only on the RM's own line in this chat") | say in one line that you need the RM's own word in this chat, and record nothing |
 | `next_day`, `stop_opportunity` or `record_call_outcome` is not a tool | the service is before 0.18.0: "Keep me updated" gets one line that there is no next day here. A queue with no `stop` and no `call_followup` entry is no error |
-| `gmail_*` / `mailbox_unreadable` | the mailbox could not be read, so no run was started: tell the RM; the operator fixes it |
+| `loan_count_differs` | a loan of the debt schedule was not read: the pre-screen skill, "What IDP held back". Record nothing and offer nothing on that lead |
+| `gmail_*` / `mailbox_unreadable` (of `process_mail`) | the mailbox could not be read, so no run was started: tell the RM; the operator fixes it |
 | `process_mail`, `batch_status` or `pipeline_brief` is not a tool | the service is older than the plugin (it needs 0.9.0): tell the RM to contact the operator |
 | `batch_status` does not take `line_no`, or returns none | the service is before 0.10.0: pass the `done` count only and write the line each time `done` has changed |
 | a result with the brief carries no `next_line` | the server has no line for that state (a run that is going, a lead that could not be processed, a review with no entry in the queue, a mailbox that could not be read), or the service is before 0.12.0: add no line of your own |

@@ -84,8 +84,10 @@ mailbox, not collected, dated December 1, 2026. A request recorded as sent place
 The end of day 1 is stored on the service and the reset puts it back in seconds. Where it is not stored yet
 (a fresh deployment, or the seeds, the mail or the policy changed), the listing says so and how long building it
 takes: the first confirm makes the service play day 1 by script (about six minutes with IDP; the RM's name is
-on its decisions) and resets nothing, and until it is stored no lead can be worked on; the RM then types the
-confirm again. Where day 1 was just run to its end by hand, the first confirm keeps the leads as they stand.
+on its decisions). The script plays on the leads of every RM, and what they hold is lost once the start is
+stored; until then no lead can be worked on; the RM then types the confirm again. A build that fails is named in
+the listing with its whole reason, and the service puts the leads back as they were (service 0.19.0; where it
+cannot, the listing names the reset that is needed). Where day 1 was just run to its end by hand, the first confirm keeps the leads as they stand.
 
 | Step | The RM types | Claude answers with |
 |---|---|---|
@@ -260,7 +262,10 @@ Day 2, the main day:
 | 5 | Claude | The question on yesterday's call with Allegheny Sign |
 | 6 | The RM | "Nadia's accountant will send the 1040 by Friday." The promise is on record; the summary of the day |
 
-**The move.** `next_day` is called only on the RM's own words, and it answers when the mail that came in between is read. The
+**The move.** `next_day` is called only on the RM's own words, and it answers when the mail that came in between is read, or
+after 20 seconds with `status: "running"` (service 0.19.0). Then Claude writes one line ("I am moving on to …"), follows the
+run with `batch_status` without its progress lines, and opens the chat when both replies are read. A call that brings no
+answer is settled by one read of the brief: the day has moved, or the RM is told to say it again. The
 new chat is started as "Open the day" starts one, with the title the service returns. On the RM's typed words the app starts
 it with no card (seen for a chat the RM had opened; not yet for a chat that was itself started by another: then the card may
 come). While a memo is being drafted or a run is going, and on the last day, the service refuses and Claude pastes its line.
@@ -357,6 +362,8 @@ owners with their shares and, while nothing has been pulled, asks one question: 
 pull the chat names the open checklist items and, when nothing waits for the RM, offers the request the server
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
+
+0.20.0 (Dec 17, 2026; change request of Dec 17, 2026, after the check of stage 3; **ships together with the service at 0.19.0**: a plugin before it would take `status: "running"` of `next_day` for a finished move; this plugin on an older service behaves as 0.19.0 did). (1) The pipeline skill, "Keep me updated": a move whose mail is still being read (step 4), a call that brings no answer (step 5), and the same words again after an unfinished move, which read the brief before they move anything. (2) A debt schedule with another number of loans than were read (`loan_count_differs`): the pre-screen skill names the two counts and offers no way to go on; in the queue the entry counts as passed over once shown, and the reply ends with the next entry's closing line. (3) The texts of `/reset-opportunities` say that a build plays on the leads of every RM; a failed build is shown with its whole reason (it was cut at 200 characters) and with what became of the leads. (4) The guard is unchanged. (5) Not run by us: a chat with a model in it, so the lines of (1) and (2) are to be seen in the app.
 
 0.19.0 (Dec 16, 2026; change request of Dec 14, 2026, the proactive demo, stage 3, day 2; **ships together with the service at 0.18.0**, the plugin first: a plugin before it on that service would meet two kinds of queue entry it does not know). (1) The pipeline skill: the block "Keep me updated"; the since line in "Morning brief"; the entries `stop` and `call_followup`; the stop message under the `request` entry; what Claude never does on its own; the replies that make no read; what was done, also with a notice; the server's texts in rule 1 and two lines of Claude's own with fixed words; ten error rows. The pre-screen skill: hard rule 1, step 4, step R, the resets. (2) The guard: `next_day`, `stop_opportunity` and `record_call_outcome` under the RM's name, refused inside an agent and in a turn known not to answer a line of the RM, as the rule on reminders is; a guard that breaks lets none of them through. (3) The hook submits nothing new. `/reset-opportunities proactive-2`, with texts of its own; after its confirm "Open the day: Wednesday, December 9, 2026" in the chat of the reset. The listing of `proactive-1` says when the replies of the next day are not read on the service yet. (4) The list of lines after which nothing is asked is unchanged; tests hold that the question on a call, the stop's hint line and the line of a refused move leave a question open, and that the last line of a summary does not, in both its forms. (5) Not run by us: a day with a model in the chat (the CLI's sign-in had expired) and the chat that starts a chat. The service's side is walked by `scripts/acceptance_proactive3_local.py` and its tests.
 

@@ -166,6 +166,12 @@ issue). Name it with its two sides and their sources. It clears when the values 
 IDP, then `run_checks` `mode: "refresh"`) or when the RM goes on despite it: `record_decision` with
 its `decision_target`, `acknowledge`, and the RM's `reason`. It stays a failed check and becomes a key
 risk in the memo.
+One hold is an exception: when the number of loans in a debt schedule differs from the number
+read, it cannot be acknowledged. Name its two sides, say that the missing loan has to be added in
+IDP, and do not offer to go on despite it. Ask nothing; end the reply with the closing line of the
+next entry of the queue, if there is one. (The entry carries `can_acknowledge: false`. While it stands the
+server computes no numbers for the lead. If more loans were read than the schedule has, say that the one too many
+has to be taken out in IDP. In a chat that does not work from the queue the reply ends there.)
 - RM corrected a value in IDP → `run_checks` with `mode: "refresh"`, then say what changed.
 - The read set changed (a document accepted or left out that IDP did not read; `read_is_current: false`)
   → `run_checks` reads the current set; say it creates a new IDP Application.
@@ -311,6 +317,7 @@ lead again before saying anything.
 | `superseded_run` | use the latest check run |
 | `not_decidable` | the document is supporting/excluded/twin; no decision needed |
 | `reason_required` | an acknowledgement or a send-back needs the RM's reason: ask for it |
+| `loan_count_differs` | the debt schedule has another number of loans than were read (both in the error): no numbers, no structure, no memo and no acknowledgement. Name the two counts, say that the missing loan has to be added in IDP, do not offer to go on, and record nothing. After the correction: `run_checks` mode `refresh`, and the server computes the numbers with it |
 | `not_blocking` / `acknowledgement_stale` | the rule no longer holds the review, or its values changed: read the status again |
 | `structure_not_offered` | the review is not clear yet, or the numbers were not presented on it: finish step 3, then run the numbers. With a rule not met there is no structure: step 4's last paragraph |
 | `rule_not_met` | `draft_memo` or `memo_parts` while a rule is an Exception: there is no memo while a rule is not met; say so, nothing else |

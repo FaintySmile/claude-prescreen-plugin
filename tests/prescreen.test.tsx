@@ -462,7 +462,7 @@ test('/reset-opportunities day-2: the end of day 1 with two replies waiting, in 
   expect(ran.length).toBe(0)
 })
 
-test('/reset-opportunities day-2 where the end of day 1 is not stored yet: the listing says how long, the first confirm resets nothing', OPTIONS, async ($, on) => {
+test('/reset-opportunities day-2 where the end of day 1 is not stored yet: the listing says how long and what the build does, the first confirm starts it', OPTIONS, async ($, on) => {
   const { d, calls, ran } = fresh()
   const fetched: Fetch[] = []
   let start: Record<string, unknown> = { after: 'day-1', estimate_minutes: 6, state: 'missing', would: 'replay' }
@@ -475,34 +475,47 @@ test('/reset-opportunities day-2 where the end of day 1 is not stored yet: the l
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const preview = await $.command.run({ command: 'reset-opportunities', args: 'day-2' })
-  expect(preview.text).toContain('The end of day 1 is not stored on this service yet. The first confirm builds it and resets nothing: the service plays day 1 by script, about 6 minutes, and until it is stored no lead can be worked on. Then type /reset-opportunities day-2 confirm again; from then on the reset takes seconds.')
+  expect(preview.text).toContain('The end of day 1 is not stored on this service yet. The first confirm builds it: the service plays day 1 by script, about 6 minutes. The build plays on the leads of every RM, and what they hold now is lost once it is stored. Until then no lead can be worked on. Then type /reset-opportunities day-2 confirm again; from then on the reset takes seconds.')
   expect(preview.text).toContain('Type /reset-opportunities day-2 confirm to go ahead.')
 
   const first = await $.command.run({ command: 'reset-opportunities', args: 'day-2 confirm' })
-  expect(first.text).toContain('Nothing was reset yet.')
+  expect(first.text).toContain('The sitting is not set up yet.')
+  expect(first.text).toContain('The build plays on the leads of every RM, and what they hold now is lost once it is stored.')
   expect(first.text).toContain('it plays day 1 by script, about 6 minutes in all (now: the bulk run of day-1: 2 of 5 leads)')
   expect(first.text).toContain('type /reset-opportunities day-2 confirm again')
   expect(first.text).not.toContain('Reset by')
-  expect(first.context?.[0]).toContain('nothing was reset yet')
+  expect(first.context?.[0]).toContain('the sitting is not set up yet')
+  expect(first.context?.[0]).toContain('on the leads of every RM, about 6 minutes; what the leads held before is lost once it is stored')
   expect(first.context?.[0]).toContain('do not read or work on a lead')
 
   // while it is built, the listing says so; another reset is refused in plain words
   start = { after: 'day-1', estimate_minutes: 6, state: 'preparing', step: 'the decisions of day-1', by: 'Elena Brooks' }
   expect((await $.command.run({ command: 'reset-opportunities', args: 'day-2' })).text)
-    .toContain('The end of day 1 is being built on this service now (the decisions of day-1): about 6 minutes in all.')
+    .toContain('The end of day 1 is being built on this service now (the decisions of day-1): about 6 minutes in all. The build plays on the leads of every RM, and what they hold now is lost once it is stored. Until then')
   answer = { status: 409, body: { error: { code: 'sitting_preparing', message: 'x', sitting: 'day-2', start } } }
   expect((await $.command.run({ command: 'reset-opportunities', args: 'confirm' })).text)
-    .toBe('prescreen: Nothing was reset: the start of the sitting day-2 is being built on this service (about 6 minutes in all). /reset-opportunities day-2 shows when it is stored.')
+    .toBe('prescreen: This reset was not made: the start of the sitting day-2 is being built on this service (about 6 minutes in all). The build plays on the leads of every RM, and what they hold now is lost once it is stored. /reset-opportunities day-2 shows when it is stored.')
 
   // the leads already stand at the end of day 1 (it was run by hand): the confirm keeps them, no replay
   start = { after: 'day-1', estimate_minutes: 6, state: 'missing', would: 'capture' }
   const kept = (await $.command.run({ command: 'reset-opportunities', args: 'day-2' })).text
   expect(kept).toContain('The leads stand there now, so the confirm keeps them as the stored start and resets at once.')
   expect(kept).not.toContain('by script')
-  // a build that failed is named, and the next confirm builds again
-  start = { after: 'day-1', estimate_minutes: 6, state: 'failed', would: 'replay', error: 'the bulk run of day-1 failed for opp-x' }
-  expect((await $.command.run({ command: 'reset-opportunities', args: 'day-2' })).text)
-    .toContain('The last build of the end of day 1 failed (the bulk run of day-1 failed for opp-x). The first confirm builds it and resets nothing')
+  // [Dec 17, part 4] a build that failed is named with its whole reason and what became of the leads, and the next
+  // confirm builds again
+  const why = `${'Maumee Valley Machine Works, Inc.: 7 of 7 | DSCR 1.29x | Ready for the numbers; '.repeat(5)}(the day ends with: the last word)`
+  const listed = async (more: object) => {
+    start = { after: 'day-1', estimate_minutes: 6, state: 'failed', would: 'replay', error: why, ...more }
+    return (await $.command.run({ command: 'reset-opportunities', args: 'day-2' })).text
+  }
+  expect(await listed({ leads: 'restored' })).toContain(`The last build of the end of day 1 failed: ${why}. The leads are as they were before it. The first confirm builds it: `)
+  expect(await listed({ leads: 'left', reset_with: 'proactive-1' }))
+    .toContain(`${why}. The leads stand where the build stopped: before anyone works on them, type /reset-opportunities proactive-1 confirm. The first confirm`)
+  expect(await listed({ leads: 'left', reset_with: 'day-1', would: 'capture' })).toContain('type /reset-opportunities day-1 confirm. The leads stand there now')
+  // the leads were reset since, and a service before 0.19.0, which says nothing of them
+  for (const more of [{ leads: 'reset' }, {}]) expect(await listed(more)).toContain(`failed: ${why}. The first confirm builds it`)
+  // no text on a build says that nothing is reset
+  for (const text of [preview.text, first.text, first.context![0]!, await listed({ leads: 'restored' })]) expect(text).not.toMatch(/nothing was reset|resets nothing/i)
   expect(calls.length).toBe(0)
   expect(ran.length).toBe(0)
 })
@@ -535,7 +548,7 @@ test('/reset-opportunities day-3: the end of day 2 with one reply waiting, in th
 
   // a service that has stored neither end: the build plays both days, and the texts say so
   start = { after: 'day-2', plays: ['day-1', 'day-2'], estimate_minutes: 9, state: 'missing', would: 'replay' }
-  expect((await run('day-3')).text).toContain('The end of day 2 is not stored on this service yet. The first confirm builds it and resets nothing: the service plays day 1 and day 2 by script, about 9 minutes, and until it is stored no lead can be worked on.')
+  expect((await run('day-3')).text).toContain('The end of day 2 is not stored on this service yet. The first confirm builds it: the service plays day 1 and day 2 by script, about 9 minutes. The build plays on the leads of every RM, and what they hold now is lost once it is stored. Until then no lead can be worked on.')
   answer = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'day-3', date: '2026-12-07' }, preparing: { ...start, state: 'preparing', step: 'day-1: the reset' } } }
   const first = await run('day-3 confirm')
   expect(first.text).toContain('it plays day 1 and day 2 by script, about 9 minutes in all (now: day-1: the reset)')
@@ -710,9 +723,9 @@ test('/reset-opportunities proactive-1: its own words in the listing, the result
 
   // where the start is not stored yet: what the first confirm does, and how long it takes
   start = { after: 'day-1', plays: ['day-1', 'proactive-1'], estimate_minutes: 9, state: 'missing', would: 'replay' }
-  expect((await run('proactive-1')).text).toContain('The start of proactive-1 is not stored on this service yet. The first confirm builds it and resets nothing: the service plays day 1 and the early run of the day by script, about 9 minutes, and until it is stored no lead can be worked on.')
+  expect((await run('proactive-1')).text).toContain('The start of proactive-1 is not stored on this service yet. The first confirm builds it: the service plays day 1 and the early run of the day by script, about 9 minutes. The build plays on the leads of every RM, and what they hold now is lost once it is stored. Until then no lead can be worked on.')
   answer = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'proactive-1', date: '2026-12-07' }, preparing: { ...start, state: 'preparing', step: 'day-1: the reset' } } }
-  expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset yet. The start of proactive-1 is not stored on this service, so the service is building it now: it plays day 1 and the early run of the day by script, about 9 minutes in all')
+  expect((await run('proactive-1 confirm')).text).toContain('The sitting is not set up yet. The start of proactive-1 is not stored on this service, so the service is building it now: it plays day 1 and the early run of the day by script, about 9 minutes in all')
 })
 
 test('[stage 3, 1.8] /reset-opportunities proactive-2: day 2, a start for tests, and none of the sentences of proactive-1', OPTIONS, async ($, on) => {
@@ -750,7 +763,7 @@ test('[stage 3, 1.8] /reset-opportunities proactive-2: day 2, a start for tests,
   start = { after: 'proactive-1', plays: ['day-1', 'proactive-1'], estimate_minutes: 12, state: 'missing', would: 'replay' }
   expect((await run('proactive-2')).text).toContain('the service plays day 1 and the first day of the proactive demo by script, about 12 minutes')
   answer = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'proactive-2', date: '2026-12-09' }, preparing: { ...start, state: 'preparing', step: 'day-1: the reset' } } }
-  expect((await run('proactive-2 confirm')).text).toContain('Nothing was reset yet. The start of proactive-2 is not stored on this service')
+  expect((await run('proactive-2 confirm')).text).toContain('The sitting is not set up yet. The start of proactive-2 is not stored on this service')
 })
 
 type Now = { surfaces: string[]; messages: unknown[]; id: string; status: { status: number; body: unknown }; result?: unknown; rest?: (f: Fetch) => { status: number; body: unknown }; terminal?: boolean; notes?: string[] }
@@ -821,7 +834,7 @@ test('[Dec 11, part 1] the reset of proactive-1 is done: "Open the day: <date>" 
   // the listing; a confirm that only starts the build; a refusal; another sitting; the plain reset
   await run('proactive-1')
   now.rest = resets({ status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'proactive-1', date: '2026-12-07' }, preparing: { ...PROACTIVE.start, state: 'preparing', step: 'the reset' } } })
-  expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset yet')
+  expect((await run('proactive-1 confirm')).text).toContain('The sitting is not set up yet')
   now.rest = resets({ status: 409, body: { error: { code: 'operation_running', message: 'busy', opportunities: { [ID]: {} } } } })
   expect((await run('proactive-1 confirm')).text).toContain('Nothing was reset')
   now.rest = resets({ status: 200, body: SAT2 })

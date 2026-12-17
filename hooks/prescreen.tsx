@@ -19,7 +19,9 @@
 //   `day-2` (Dec 8, 2026) starts where day 1 ends, with two replies waiting: its texts say so instead of "mail
 //   waiting, nothing pulled", in the words the service lists for it (`sets_up`). The end of day 1 is stored on
 //   the service; where it is not stored yet, the listing says how long building it takes, the first confirm
-//   starts the build and resets nothing, and the RM confirms again when it is stored. `day-3` (Dec 10, 2026)
+//   starts the build, and the RM confirms again when it is stored. The build plays on the leads of every RM, and the
+//   texts say so (Dec 17, 2026); one that failed is named with its whole reason and with what became of the leads: put
+//   back as they were, or, where the service could not, the reset that is needed. `day-3` (Dec 10, 2026)
 //   starts where day 2 ends, with one reply waiting, in the same way; on a service that has stored neither end,
 //   the build plays both days (`plays`).
 //
@@ -401,7 +403,7 @@ const refused = (r: Reply): string => {
   }
   if (r.status === 409 && err.code === 'sitting_preparing') {
     const name = String(err.sitting ?? 'a sitting')
-    return `Nothing was reset: the start of the sitting ${name} is being built on this service${minutes(err.start) ? ` (${minutes(err.start)} in all)` : ''}. /${RESET} ${name} shows when it is stored.`
+    return `This reset was not made: the start of the sitting ${name} is being built on this service${minutes(err.start) ? ` (${minutes(err.start)} in all)` : ''}. ${PLAYS_ON} /${RESET} ${name} shows when it is stored.`
   }
   return `${err.message ?? `The service answered ${r.status}`}${err.code ? ` (${err.code})` : ''}.`
 }
@@ -426,6 +428,9 @@ const minutes = (start: Json | null | undefined): string => {
   return Number.isFinite(n) && n > 0 ? `about ${n} minute${n === 1 ? '' : 's'}` : ''
 }
 
+// what a build does to the leads (Dec 17, 2026, part 4): said before it, while it is going and to the model
+const PLAYS_ON = 'The build plays on the leads of every RM, and what they hold now is lost once it is stored.'
+
 // the days a build plays by script: "day 1"; "day 1 and day 2" when the end of day 1 is not stored either. The start
 // of proactive-1 takes a run of its own: "the early run of the day"; that of proactive-2 the whole first day
 const played = (start: Json, sitting: unknown): string => {
@@ -444,16 +449,24 @@ function startLines(found: Json): string[] {
   const confirm = `/${RESET} ${String(found.name)} confirm`
   const long = minutes(start) || 'some minutes'
   if (start.state === 'preparing') {
-    return ['', `${what} is being built on this service now${start.step ? ` (${String(start.step)})` : ''}: ${long} in all. Until it is stored no lead can be worked on. Type ${confirm} when it is done.`]
+    return ['', `${what} is being built on this service now${start.step ? ` (${String(start.step)})` : ''}: ${long} in all. ${PLAYS_ON} Until then no lead can be worked on. Type ${confirm} when it is done.`]
   }
+  const failed = start.state === 'failed' ? `The last build of ${what.charAt(0).toLowerCase()}${what.slice(1)} failed${start.error ? `: ${String(start.error).replace(/\.$/, '')}` : ''}.${afterFailure(start)}` : ''
   if (start.would === 'capture') {
-    return ['', `${what} is not stored on this service yet. The leads stand there now, so the confirm keeps them as the stored start and resets at once.`]
+    return ['', `${failed || `${what} is not stored on this service yet.`} The leads stand there now, so the confirm keeps them as the stored start and resets at once.`]
   }
-  const why = start.state === 'failed' ? `The last build of ${what.charAt(0).toLowerCase()}${what.slice(1)} failed${start.error ? ` (${String(start.error).slice(0, 200)})` : ''}.`
+  const why = failed ? failed
     : start.state === 'stale' ? `${what} stored on this service was made from other inputs.`
       : `${what} is not stored on this service yet.`
-  return ['', `${why} The first confirm builds it and resets nothing: the service plays ${played(start, found.name)} by script, ${long}, and until it is stored no lead can be worked on. Then type ${confirm} again; from then on the reset takes seconds.`]
+  return ['', `${why} The first confirm builds it: the service plays ${played(start, found.name)} by script, ${long}. ${PLAYS_ON} Until then no lead can be worked on. Then type ${confirm} again; from then on the reset takes seconds.`]
 }
+
+// What became of the leads when a build failed: put back (nothing more to do), or not (the reset the service names). An
+// older service does not say, and neither does the text
+const afterFailure = (start: Json): string =>
+  start.leads === 'restored' ? ' The leads are as they were before it.'
+    : start.leads === 'left' ? ` The leads stand where the build stopped: before anyone works on them, type /${RESET} ${String(start.reset_with ?? 'day-1')} confirm.`
+      : ''
 
 // A day with a next one (proactive-1): the move to it is quick only where the replies it brings have been read here once
 const nextDayLines = (found: Json): string[] =>
@@ -523,15 +536,14 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
     return { text: `prescreen: the service did not answer in time (${String(err).slice(0, 120)}). The opportunities may be partly reset: run /${RESET} ${String(found.name)} confirm again.`, isTextDisplayOnly: true }
   }
   if (r.status === 202 && r.body?.reset === false && r.body?.preparing) {
-    // the stored start is not there yet: the service builds it first (it plays the day before by script) and
-    // has reset nothing
+    // the stored start is not there yet: the service builds it first (it plays the day before by script, on the leads)
     const start: Json = r.body.preparing
     const what = found.proactive ? `The start of ${String(found.name)}` : `The end of ${dayName(start.after)}`
     const long = minutes(start) || 'some minutes'
     return {
-      text: `Nothing was reset yet. ${what} is not stored on this service, so the service is building it now: it plays ${played(start, found.name)} by script, ${long} in all${start.step ? ` (now: ${String(start.step)})` : ''}. Until it is stored no lead can be worked on. /${RESET} ${String(found.name)} shows where it stands; when it is stored, type /${RESET} ${String(found.name)} confirm again, and the reset takes seconds.`,
+      text: `The sitting is not set up yet. ${what} is not stored on this service, so the service is building it now: it plays ${played(start, found.name)} by script, ${long} in all${start.step ? ` (now: ${String(start.step)})` : ''}. ${PLAYS_ON} Until then no lead can be worked on. /${RESET} ${String(found.name)} shows where it stands; when it is stored, type /${RESET} ${String(found.name)} confirm again, and the reset takes seconds.`,
       context: [
-        `The RM ran /${RESET} ${String(found.name)}, and nothing was reset yet: the pre-screen service is building the start of that sitting by playing ${played(start, found.name)} by script, ${long}. Until the RM has run the reset again, the leads change under that script and the service refuses pulls, runs and decisions: do not read or work on a lead, and say so if the RM asks for one.`,
+        `The RM ran /${RESET} ${String(found.name)}, and the sitting is not set up yet: the pre-screen service is building its start by playing ${played(start, found.name)} by script on the leads of every RM, ${long}; what the leads held before is lost once it is stored. Until the RM has run the reset again, the leads change under that script and the service refuses pulls, runs and decisions: do not read or work on a lead, and say so if the RM asks for one.`,
       ],
       isTextDisplayOnly: true,
     }

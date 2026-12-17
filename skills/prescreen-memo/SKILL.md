@@ -136,7 +136,8 @@ These items are always written the same way, so the RM never meets them for the 
   was; "Sent to the borrower: one request, on <date>, approved by <RM>. Nothing else has been sent."
   after a request).
 - **No memo while a rule is not met.** `memo_parts` and `draft_memo` refuse (`rule_not_met`) while a
-  policy rule is an Exception: say there is no memo while a rule is not met, and nothing else.
+  policy rule is an Exception: say there is no memo while a rule is not met, and nothing else. They refuse
+  too (`loan_count_differs`) while a loan of the debt schedule was not read: the pre-screen skill's error row.
 
 ## Sections 7 and 8 are closed lists
 
