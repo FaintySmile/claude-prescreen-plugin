@@ -170,10 +170,12 @@ One hold is an exception: when the number of loans in a debt schedule differs fr
 read, it cannot be acknowledged. Name its two sides, say what its `reason` says ends it, and do not offer to go on
 despite it. `clears_by` is `idp_correction` (the missing loan has to be added in IDP) or `new_read` (this read has no
 field for the loan, so nothing can be added to it in IDP: IDP's template needs fields for more loans, and the next pull or
-check then reads the documents again; send nobody to IDP's page to add it). Ask nothing; end the reply with the closing line of the
+check then reads the documents again; send nobody to IDP's page to add it). Where a loan is added in IDP, say that its
+amounts are typed there without a thousands separator: IDP takes 4,643 for 4.643. Ask nothing; end the reply with the closing line of the
 next entry of the queue, if there is one. (The entry carries `can_acknowledge: false`. While it stands the
-server computes no numbers for the lead. If more loans were read than the schedule has, say that the one too many
-has to be taken out in IDP. In a chat that does not work from the queue the reply ends there.)
+server computes no numbers for the lead. If more loans were read than the service counts in the file, say what the
+`reason` says and no more: the two are compared, a row read that is no loan is taken out in IDP, and no loan of the
+schedule is taken out. Never name a loan as the one too many. In a chat that does not work from the queue the reply ends there.)
 - RM corrected a value in IDP → `run_checks` with `mode: "refresh"`, then say what changed.
 - The read set changed (a document accepted or left out that IDP did not read; `read_is_current: false`)
   → `run_checks` reads the current set; say it creates a new IDP Application.
