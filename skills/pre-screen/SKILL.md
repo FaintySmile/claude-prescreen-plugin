@@ -167,8 +167,10 @@ IDP, then `run_checks` `mode: "refresh"`) or when the RM goes on despite it: `re
 its `decision_target`, `acknowledge`, and the RM's `reason`. It stays a failed check and becomes a key
 risk in the memo.
 One hold is an exception: when the number of loans in a debt schedule differs from the number
-read, it cannot be acknowledged. Name its two sides, say that the missing loan has to be added in
-IDP, and do not offer to go on despite it. Ask nothing; end the reply with the closing line of the
+read, it cannot be acknowledged. Name its two sides, say what its `reason` says ends it, and do not offer to go on
+despite it. `clears_by` is `idp_correction` (the missing loan has to be added in IDP) or `new_read` (this read has no
+field for the loan, so nothing can be added to it in IDP: IDP's template needs fields for more loans, and the next pull or
+check then reads the documents again; send nobody to IDP's page to add it). Ask nothing; end the reply with the closing line of the
 next entry of the queue, if there is one. (The entry carries `can_acknowledge: false`. While it stands the
 server computes no numbers for the lead. If more loans were read than the schedule has, say that the one too many
 has to be taken out in IDP. In a chat that does not work from the queue the reply ends there.)
@@ -317,7 +319,7 @@ lead again before saying anything.
 | `superseded_run` | use the latest check run |
 | `not_decidable` | the document is supporting/excluded/twin; no decision needed |
 | `reason_required` | an acknowledgement or a send-back needs the RM's reason: ask for it |
-| `loan_count_differs` | the debt schedule has another number of loans than were read (both in the error): no numbers, no structure, no memo and no acknowledgement. Name the two counts, say that the missing loan has to be added in IDP, do not offer to go on, and record nothing. After the correction: `run_checks` mode `refresh`, and the server computes the numbers with it |
+| `loan_count_differs` | the debt schedule has another number of loans than were read (both in the error): no numbers, no structure, no memo and no acknowledgement. Name the two counts, say what the error's message says ends it (the missing loan added in IDP; or, where the read has no field for it, a new read once IDP's template has more loans), do not offer to go on, and record nothing. After a correction in IDP: `run_checks` mode `refresh`, and the server computes the numbers with it |
 | `not_blocking` / `acknowledgement_stale` | the rule no longer holds the review, or its values changed: read the status again |
 | `structure_not_offered` | the review is not clear yet, or the numbers were not presented on it: finish step 3, then run the numbers. With a rule not met there is no structure: step 4's last paragraph |
 | `rule_not_met` | `draft_memo` or `memo_parts` while a rule is an Exception: there is no memo while a rule is not met; say so, nothing else |
