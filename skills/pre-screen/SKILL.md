@@ -253,10 +253,13 @@ The server offers it (`request_to_borrower` with `offered: true`, in `opportunit
 the numbers, in `policy_fit`; `proposals` in `workbench_view`): when a checklist item is open (no
 document has arrived for it), or when rule 5.1 or 5.3 is an Exception after the numbers (not when it
 recommends a stop for the lead: there is nothing left to ask). It also
-offers a reminder, when a message to the borrower has had no reply for the set number of days,
+offers a reminder, when a message to the borrower has had no reply for the set number of days
+or when a document the borrower promised on a call has not come by the date,
 and a second request, when a reply did not bring the document asked for; and for a lead the RM has
 stopped, the message that tells the borrower (kind `stop_message`). All are shown and sent
 like a request: the server's text, the RM's word on that text. A stop message always waits for the RM.
+Under the RM's rule the server sends a reminder by itself, in the call that stores the rule or when the
+day moves on; you never send one.
 Beside a second request the server may propose a call (`call_proposal`): the pipeline skill's
 `request` entry says how it is shown and what "Set up the call" does. When you work on one lead
 outside the queue, show and handle it the same way; nothing follows the call line there.
@@ -300,7 +303,9 @@ one reply waiting in the mailbox. And `/reset-opportunities proactive-1` and
 `/reset-opportunities proactive-1 confirm` set them to the start of the proactive day: Monday,
 December 7, 2026, with two leads read before the RM came in and no mail waiting. In the desktop app the chat of that confirm then shows a card that opens the day's chat ("Open the day").
 `/reset-opportunities proactive-2` and `/reset-opportunities proactive-2 confirm` are a start for tests: day 2 of
-the same demo, Wednesday, December 9, 2026, as the main day 1 leaves it. In the demo itself day 2 follows day 1 on
+the same demo, Wednesday, December 9, 2026, as the main day 1 leaves it. So are `/reset-opportunities proactive-3`
+and `/reset-opportunities proactive-3 confirm`: day 3 of that demo, Monday, December 14, 2026, as the main days 1
+and 2 leave it. In the demo itself each day follows the one before on
 "Keep me updated" (the pipeline skill), with no reset. Plain `/reset-opportunities`
 resets the three leads of the per-lead runs, as before. When the RM asks to reset, give the
 commands with what each does, and do not choose for the RM.

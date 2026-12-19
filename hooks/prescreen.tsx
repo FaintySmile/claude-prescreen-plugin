@@ -56,6 +56,11 @@
 //   day 2 on the RM's typed words (the pipeline skill, "Keep me updated"), and the opening given there makes that one
 //   the day's chat. `proactive-2`, a start for tests, is reset like `proactive-1`, with texts of its own.
 //
+// - The third day (Dec 17, 2026, stage 4): only the day's chat moves the day, so `next_day` carries the id of the chat
+//   the call is made in, set here as it is set on the opening, whatever the model passed; the service refuses any
+//   other chat. `proactive-3`, a start for tests, is reset like `proactive-2`. Nothing new is submitted: no notice is
+//   made on day 3, and a reminder under the RM's rule is the service's send, in the move.
+//
 // A weaker model changes none of it.
 //
 // Requires Claude Code 2.1.345 or later (since plugin 0.15.0): `agent.report` is an event 2.1.310 does not know, and
@@ -432,10 +437,16 @@ const minutes = (start: Json | null | undefined): string => {
 const PLAYS_ON = 'The build plays on the leads of every RM, and what they hold now is lost once it is stored.'
 
 // the days a build plays by script: "day 1"; "day 1 and day 2" when the end of day 1 is not stored either. The start
-// of proactive-1 takes a run of its own: "the early run of the day"; that of proactive-2 the whole first day
+// of proactive-1 takes a run of its own: "the early run of the day"; that of proactive-2 the whole first day, and that
+// of proactive-3 the second day too, each named by its number
+const ORDINALS = ['', 'first', 'second', 'third', 'fourth', 'fifth']
 const played = (start: Json, sitting: unknown): string => {
+  const proactiveDay = (name: unknown): string => {
+    const n = Number(/^proactive-(\d+)$/.exec(String(name))?.[1])
+    return `the ${ORDINALS[n] ?? `${n}th`} day of the proactive demo`
+  }
   const days: string[] = (Array.isArray(start.plays) && start.plays.length ? start.plays : [start.after])
-    .map((name: unknown) => (!/^proactive-/.test(String(name)) ? dayName(name) : name === sitting ? 'the early run of the day' : 'the first day of the proactive demo'))
+    .map((name: unknown) => (!/^proactive-/.test(String(name)) ? dayName(name) : name === sitting ? 'the early run of the day' : proactiveDay(name)))
   return days.length > 1 ? `${days.slice(0, -1).join(', ')} and ${days[days.length - 1]}` : days[0] ?? ''
 }
 
@@ -557,19 +568,24 @@ async function sittingCommand($: Engine, options: PluginOptions, rm: string, wor
   const mailLine = (o: Json): string =>
     `- ${String(o.borrower)}${o.mail_placed ? (o.mail_kind === 'reply' ? ': its reply is in the mailbox' : ': its first mail is in the mailbox') : ''}`
   if (found.proactive) {
-    // a day of the proactive demo: no mail waits. On the first, two leads were read before the RM came in; the second
-    // stands where the first and the move to it leave the leads (Dec 14, 2026, stage 3, 1.8: a start for tests)
+    // a day of the proactive demo: no mail waits. On the first, two leads were read before the RM came in; a later one
+    // stands where the days before it and the moves leave the leads (Dec 14, 2026, stage 3, 1.8, and Dec 17, 2026,
+    // stage 4, 1.5: starts for tests)
     opened(day)
-    const later = Number(found.day) > 1
+    const n = Number(found.day)
+    const later = n > 1
+    // day 2: "the main day 1 and the move"; day 3: "the main days 1 and 2 and the moves"
+    const before = n > 2 ? `the main days ${Array.from({ length: n - 1 }, (_, i) => i + 1).join(' and ')} and the moves` : 'the main day 1 and the move'
+    const stand = n > 2 ? `the first ${word(n - 1)} days of the proactive demo and the moves up to this day` : 'the first day of the proactive demo and the move to this day'
     return {
       text: [
         later
-          ? `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: day ${String(found.day)} of the proactive demo, a start for tests. ${done.length} leads as the main day 1 and the move leave them, none with mail waiting.`
+          ? `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: day ${String(found.day)} of the proactive demo, a start for tests. ${done.length} leads as ${before} leave them, none with mail waiting.`
           : `Reset by ${String(r.body.actor)} to the sitting ${String(found.name)}, ${day}: ${done.length} leads, 2 of them read this morning, none with mail waiting.`,
         ...done.map(mailLine),
       ].join('\n'),
       context: [
-        `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. ${later ? 'The leads stand where the first day of the proactive demo and the move to this day leave them' : 'Two leads were read this morning, four requests are on record'}, and no lead has mail waiting. ${still}`,
+        `The RM ran /${RESET} ${String(found.name)}: the pre-screen service is at the start of the sitting ${String(found.name)}, and its today is ${day}. ${later ? `The leads stand where ${stand} leave them` : 'Two leads were read this morning, four requests are on record'}, and no lead has mail waiting. ${still}`,
       ],
       isTextDisplayOnly: true,
     }
@@ -631,7 +647,7 @@ export async function resetCommand($: Engine, e: CommandRunInput, options: Plugi
         '',
         'For every RM: the documents pulled, the decisions, the requests to the borrowers and the memos go, and each lead goes back to "mail waiting" with nothing pulled, until an RM pulls its mail. A demo reply already released is taken out of the mailbox. A lead that exists only in a sitting of the demo story goes, with its mail, and the service is back at the real date.',
         '',
-        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1, /${RESET} day-2, /${RESET} day-3, /${RESET} proactive-1 or /${RESET} proactive-2.`,
+        `Type /${RESET} confirm to go ahead. A sitting of the demo story instead: /${RESET} day-1, /${RESET} day-2, /${RESET} day-3 or /${RESET} proactive-1; as starts for tests, /${RESET} proactive-2 and /${RESET} proactive-3.`,
       ].join('\n'),
       isTextDisplayOnly: true,
     }
@@ -670,8 +686,8 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: RESET,
-      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1, day-2, day-3, proactive-1; proactive-2 for tests). Asks to confirm',
-      argumentHint: '[day-1|day-2|day-3|proactive-1|proactive-2] [confirm]',
+      description: 'Put the pre-screen leads back to "mail waiting", nothing pulled, for every RM; or set up a sitting of the demo story (day-1, day-2, day-3, proactive-1; proactive-2 and proactive-3 for tests). Asks to confirm',
+      argumentHint: '[day-1|day-2|day-3|proactive-1|proactive-2|proactive-3] [confirm]',
     })
     // the terminal has a person at its prompt and no timer; the desktop app runs the engine as a host does
     chat.terminal = e.isInteractive === true
@@ -827,6 +843,10 @@ export const register: Register = (on, options) => {
     }
     // decisions and changes are recorded under the RM's configured name, whatever the model typed
     const input = rm && SETS_ACTOR.has(tool) && args.actor !== rm ? ({ ...e, actor: rm } as typeof e) : e
+    // only the day's chat moves the day (Dec 17, 2026, stage 4, 1.1): the service tests the chat this call is made
+    // in, and only the plugin knows which one that is. After the checks above, whatever the model passed. Where the
+    // engine gives no id the call goes without one, and the service refuses it unless the day's opening named no chat
+    if (tool === 'next_day') return run({ ...input, chat: await $.session.id().catch(() => undefined) } as typeof e)
     return run(input)
   }).catch(($, e, next) => {
     if (next.called) return next(e)

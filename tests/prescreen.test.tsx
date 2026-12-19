@@ -289,7 +289,7 @@ test('/reset-opportunities: bare it lists what goes; with confirm the service re
   const preview = await $.command.run({ command: 'reset-opportunities' })
   expect(preview.text).toContain('This resets every opportunity on the pre-screen service (2)')
   expect(preview.text).toContain('Riverbend Roofing & Exteriors LLC (opp-riverbend-2026-001), now "memo drafted"')
-  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead. A sitting of the demo story instead: /reset-opportunities day-1, /reset-opportunities day-2, /reset-opportunities day-3, /reset-opportunities proactive-1 or /reset-opportunities proactive-2.')
+  expect(preview.text).toContain('Type /reset-opportunities confirm to go ahead. A sitting of the demo story instead: /reset-opportunities day-1, /reset-opportunities day-2, /reset-opportunities day-3 or /reset-opportunities proactive-1; as starts for tests, /reset-opportunities proactive-2 and /reset-opportunities proactive-3.')
   expect(fetched.map(f => `${f.method} ${f.url}`)).toEqual(['GET http://127.0.0.1:8765/api/v1/opportunities'])
 
   const done = await $.command.run({ command: 'reset-opportunities', args: 'confirm' })
@@ -766,6 +766,89 @@ test('[stage 3, 1.8] /reset-opportunities proactive-2: day 2, a start for tests,
   expect((await run('proactive-2 confirm')).text).toContain('The sitting is not set up yet. The start of proactive-2 is not stored on this service')
 })
 
+test('[stage 4, 1.5] /reset-opportunities proactive-3: day 3, a start for tests, built on the days before it', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  const fetched: Fetch[] = []
+  const DAY_2_UP = 'Day 2 of the proactive demo, Wednesday, December 9, 2026: the five leads as the main day 1 and the move to day 2 leave them. A start for tests.'
+  const DAY_3_UP = 'Day 3 of the proactive demo, Monday, December 14, 2026: the five leads as the main days 1 and 2 and the two moves leave them. A start for tests; in the demo each day follows the one before on "Keep me updated.".'
+  let start: Record<string, unknown> = { after: 'proactive-2', plays: ['proactive-2'], estimate_minutes: 2, state: 'stored', how: 'replayed' }
+  let answer: { status: number; body: unknown } = { status: 200, body: { ...SAT2, sitting: { name: 'proactive-3', date: '2026-12-14' }, mail_waiting: 0, start,
+    opportunities: SAT2.opportunities.map(o => ({ ...o, mail_placed: 0, mail_kind: null })) } }
+  const row = (name: string, date: string, day: number, more: object) => ({ name, in_force: true, date, title: name, leads: [ID], mail_waiting: 0, proactive: true, day, ...more })
+  // the service lists no next day for proactive-2: the move to day 3 brings no mail, so there is nothing to read before
+  const listing = () => ({ ...SITTINGS, sittings: [...SITTINGS.sittings, row('proactive-1', '2026-12-07', 1, { sets_up: SETS_UP, start: { state: 'stored' }, next_day: { name: 'proactive-2', stored: true } }),
+    row('proactive-2', '2026-12-09', 2, { sets_up: DAY_2_UP, start: { state: 'stored' } }), row('proactive-3', '2026-12-14', 3, { sets_up: DAY_3_UP, start })] })
+  restService(on, fetched, f => (f.method === 'GET' ? { status: 200, body: listing() } : answer))
+  server(on, d, calls, ran)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const run = async (args: string) => (await $.command.run({ command: 'reset-opportunities', args })) as { text: string; context?: string[] }
+
+  const preview = await run('proactive-3')
+  expect(preview.text).toContain('This sets up the sitting proactive-3 for every RM: Monday, December 14, 2026 becomes the service\'s today')
+  expect(preview.text).toContain(DAY_3_UP)
+  expect(preview.text).toContain('Type /reset-opportunities proactive-3 confirm to go ahead.')
+  const done = await run('proactive-3 confirm')
+  expect(done.text.split('\n')[0]).toBe('Reset by Elena Brooks to the sitting proactive-3, Monday, December 14, 2026: day 3 of the proactive demo, a start for tests. 5 leads as the main days 1 and 2 and the moves leave them, none with mail waiting.')
+  expect(done.context?.[0]).toContain('its today is Monday, December 14, 2026. The leads stand where the first two days of the proactive demo and the moves up to this day leave them, and no lead has mail waiting.')
+  for (const text of [preview.text, done.text, done.context![0]!]) {
+    expect(text).not.toContain('this morning')
+    expect(text).not.toContain('four requests')
+  }
+  expect(fetched.at(-1)!.body).toEqual({ actor: 'Elena Brooks', sitting: 'proactive-3' })
+  // no line on replies of a next day still to be read: neither for day 2, whose move brings no mail, nor for day 3
+  for (const name of ['proactive-2', 'proactive-3']) expect((await run(name)).text).not.toContain('Keep me updated" will wait for IDP')
+
+  // the build names each day it plays by its number: the second day alone, or every day before it on a fresh service
+  start = { after: 'proactive-2', plays: ['proactive-2'], estimate_minutes: 2, state: 'missing', would: 'replay' }
+  expect((await run('proactive-3')).text).toContain('The start of proactive-3 is not stored on this service yet. The first confirm builds it: the service plays the second day of the proactive demo by script, about 2 minutes.')
+  start = { after: 'proactive-2', plays: ['day-1', 'proactive-1', 'proactive-2'], estimate_minutes: 14, state: 'missing', would: 'replay' }
+  expect((await run('proactive-3')).text).toContain('the service plays day 1, the first day of the proactive demo and the second day of the proactive demo by script, about 14 minutes')
+  answer = { status: 202, body: { reset: false, actor: 'Elena Brooks', sitting: { name: 'proactive-3', date: '2026-12-14' }, preparing: { ...start, state: 'preparing', step: 'proactive-2: the move to the next day' } } }
+  const first = await run('proactive-3 confirm')
+  expect(first.text).toContain('The sitting is not set up yet. The start of proactive-3 is not stored on this service, so the service is building it now: it plays day 1, the first day of the proactive demo and the second day of the proactive demo by script, about 14 minutes in all (now: proactive-2: the move to the next day)')
+  expect(first.context?.[0]).toContain('by playing day 1, the first day of the proactive demo and the second day of the proactive demo by script on the leads of every RM')
+  // a build that failed and could not put the leads back names the reset the service gives: the first day of the demo
+  start = { after: 'proactive-2', plays: ['proactive-2'], estimate_minutes: 2, state: 'failed', would: 'replay', error: 'the bulk run did not finish in time', leads: 'left', reset_with: 'proactive-1' }
+  expect((await run('proactive-3')).text).toContain('The last build of the start of proactive-3 failed: the bulk run did not finish in time. The leads stand where the build stopped: before anyone works on them, type /reset-opportunities proactive-1 confirm.')
+  expect(calls.length).toBe(0)
+  expect(ran.length).toBe(0)
+})
+
+test('[stage 4, 1.1] next_day carries the chat it is called in, whatever the model passed, and only after the checks', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  server(on, d, calls, ran)
+  on('session.id', () => ({ value: 'the chat of day 2' }) as never)
+  on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  const NEXT_DAY = 'mcp__plugin_prescreen_prescreen__next_day'
+  await $.turn.start({ text: 'Keep me updated.', turnId: 'd3-1' })
+  expect((await $.tool.call({ tool: NEXT_DAY, actor: 'Claude' } as never)).deny).toBeUndefined()
+  expect(ran.at(-1)).toMatchObject({ actor: 'Elena Brooks', chat: 'the chat of day 2' })
+  expect((await $.tool.call({ tool: NEXT_DAY, actor: 'Claude', chat: 'the chat of day 1' } as never)).deny).toBeUndefined()
+  expect(ran.at(-1)).toMatchObject({ actor: 'Elena Brooks', chat: 'the chat of day 2' })
+  // a call the guard refuses never reaches the server, with or without a chat
+  await $.turn.start({ text: 'Check in', turnId: 'd3-2' })
+  expect((await $.tool.call({ tool: NEXT_DAY, actor: 'Claude', chat: 'the chat of day 2' } as never)).deny).toContain('only on the RM\'s own line in this chat')
+  expect((await $.tool.call({ tool: NEXT_DAY, actor: 'Claude', agentId: 'agent-1' } as never)).deny).toContain('never by an agent')
+  expect(ran.length).toBe(2)
+  // no other tool gets a chat it did not have
+  await $.turn.start({ text: 'Stop it.', turnId: 'd3-3' })
+  await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__stop_opportunity', opportunity_id: ID, actor: 'Claude' } as never)
+  expect(ran.at(-1)).not.toHaveProperty('chat')
+  expect(calls.length).toBe(0)
+})
+
+test('[stage 4, 1.1] an engine that gives no chat id: the move goes to the service without one, never with the model\'s', OPTIONS, async ($, on) => {
+  const { d, calls, ran } = fresh()
+  server(on, d, calls, ran)
+  on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await $.turn.start({ text: 'Keep me updated.', turnId: 'd3-4' })
+  expect((await $.tool.call({ tool: 'mcp__plugin_prescreen_prescreen__next_day', actor: 'Claude', chat: 'invented' } as never)).deny).toBeUndefined()
+  expect(ran.at(-1)).toMatchObject({ actor: 'Elena Brooks' })
+  expect(ran.at(-1)!.chat).toBeUndefined()
+})
+
 type Now = { surfaces: string[]; messages: unknown[]; id: string; status: { status: number; body: unknown }; result?: unknown; rest?: (f: Fetch) => { status: number; body: unknown }; terminal?: boolean; notes?: string[] }
 
 // what the engine's environment says of its host: the desktop app, on screen or not; `claude -p`
@@ -1235,6 +1318,18 @@ test('[stage 3, 7.3] the reset of proactive-2 opens the day with its own date', 
   expect(said).toEqual(['Open the day: Wednesday, December 9, 2026'])
 })
 
+test('[stage 4, 1.5] the reset of proactive-3 opens the day with its own date', OPTIONS, async ($, on) => {
+  const day3 = { ...PROACTIVE, name: 'proactive-3', date: '2026-12-14', day: 3 }
+  const done = { status: 200, body: { ...RESET_DONE.body, sitting: { name: 'proactive-3', date: '2026-12-14' } } }
+  const rest = (f: Fetch) => (f.method === 'POST' ? done : { status: 200, body: { ...SITTINGS, sittings: [...SITTINGS.sittings, PROACTIVE, day3] } })
+  const now: Now = { surfaces: ['desktop'], messages: [], id: 'chat-a', status: NOT_YET, rest }
+  const said: string[] = []
+  const pass = await hosted($, on, now, said, [], APP)
+  await $.command.run({ command: 'reset-opportunities', args: 'proactive-3 confirm' })
+  await pass(60)
+  expect(said).toEqual(['Open the day: Monday, December 14, 2026'])
+})
+
 test('[stage 3, 7.3] after the move "Check in" goes to the chat of the new day and never to the chat of the day before', OPTIONS, async ($, on) => {
   const now = day()
   const said: string[] = []
@@ -1255,7 +1350,8 @@ test('[stage 3, 6.3 and 6.4] the question on a call, the stop\'s hint and the li
   const NEXT_CALL = 'Next in your queue: Allegheny Sign & Lighting, Inc., a question on your call. Say "Next".'
   const NEXT_STOP = 'Next in your queue: Maumee Valley Machine Works, Inc., a stop to decide. Say "Next".'
   const STOP = 'Say "Stop it" or "Not now".'
-  const PROMISE = 'Noted: Form 1040 2025 with Schedule E, Nadia S. Kowal, expected by Friday, December 11, 2026. I will follow up with you on Monday.'
+  // the promise line of stage 4 (expected-lines.md of Dec 17, 2026, "The promise line")
+  const PROMISE = 'Noted: Form 1040 2025 with Schedule E, Nadia S. Kowal, expected by Friday, December 11, 2026. If it has not come by Monday, I will send a reminder under your rule.'
   const REFUSED = 'Noted. I will message you when a reply comes in or a date gets close.'
   const LAST = '- I will message you when a reply comes in or a date gets close.'
   const summary = (end: string) => `**Done today**\n- A.\n\n**When I will write next**\n${end}`

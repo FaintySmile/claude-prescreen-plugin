@@ -25,7 +25,7 @@ Tools on the server: `list_opportunities`, `start_prescreen`, `update_opportunit
 `mailbox_overview`, `collect_documents`, `get_operation`, `record_decision`, `suggest_decision`,
 `run_checks`, `quick_spread`, `policy_fit`, `memo_parts`, `review_link`, `credit_policy`, `draft_memo`,
 `borrower_request` and `send_borrower_request` (since 0.6.0), `process_mail`, `batch_status` and
-`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.19.0 `next_day`, `stop_opportunity` and `record_call_outcome`, queue entries of kind `stop` and `call_followup`, a message of kind `stop_message`, `since_line` and `day`, service 0.18.0; since 0.18.0 `approved_line`, `lead_line`, `context_line` and `hint_line` in their results, service 0.17.0; since 0.17.0 `record_call` and `reminder_rule`, a `call_proposal` beside a second request and a queue entry of kind `rule`, service 0.16.0; since 0.15.0 `pipeline_brief` takes `with_notices`, service 0.15.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
+`pipeline_brief` (since 0.9.0, service 0.9.0; since 0.21.0 `next_day` takes `chat`, the opening carries `since_sent[]` and a reminder may be that of a promise, service 0.20.0; since 0.19.0 `next_day`, `stop_opportunity` and `record_call_outcome`, queue entries of kind `stop` and `call_followup`, a message of kind `stop_message`, `since_line` and `day`, service 0.18.0; since 0.18.0 `approved_line`, `lead_line`, `context_line` and `hint_line` in their results, service 0.17.0; since 0.17.0 `record_call` and `reminder_rule`, a `call_proposal` beside a second request and a queue entry of kind `rule`, service 0.16.0; since 0.15.0 `pipeline_brief` takes `with_notices`, service 0.15.0; since 0.14.0 `pipeline_brief` takes `opening`, `check_in` and `written`, `memo_parts` takes `background` and `draft_id`, `draft_memo` takes `draft_id`, and there is `memo_draft_failed`, service 0.14.0; since 0.10.0 `batch_status` takes `line_no` and `get_operation` takes `fields: "compact"`, service 0.10.0; since 0.12.0 every result with the brief carries `next_line`, service 0.12.0),
 `workbench_view` (with `compact: true`: the steps, the stage and what waits), and for the review page and
 in-chat views `evidence_image` and `document_image`. Their shapes: `../microservice/docs/PLUGIN_CONTRACT.md`.
 
@@ -284,6 +284,40 @@ minutes; the move of a live day 1 uses the reads stored with it, so build it onc
 nesting read in the sidebar; that nothing is submitted on the main day 2 in either chat; and everything that is the model's
 reading: the order of the lines, "By when?", the line that has the words and something more.
 
+### The proactive demo, day 3: a reminder sent while the RM was away, the week (0.21.0)
+
+Change request of Dec 17, 2026, stage 4. Day 2 is that of stage 3 with four changes: the brief's rows after a memo name the
+next step (who decides, and the meeting transcript); the promise line names the reminder in advance; "Done today" follows the
+order of the work; the summary ends with `Say "Keep me updated".` Day 1 gets the first and the third. Then day 3:
+
+| Step | Who speaks first | What happens |
+|---|---|---|
+| 1 | The RM | At the end of day 2: "Keep me updated." The service moves to day 3, and in the move sends Allegheny Sign the reminder of the promise under the RM's rule. The chat of day 2 starts the chat of day 3 |
+| 2 | Claude | The chat `Monday, December 14, 2026` opens: the greeting, the since line, the brief, the summary of the week |
+
+No e-mail comes in between the days, no reset is typed, and on the main day 3 the RM types nothing.
+
+**Only the day's chat moves the day.** The plugin passes the chat's id with `next_day`, as it does with the opening, and the
+service moves the day only for the chat the opening of the current day was last given in. Any other chat gets the service's
+line: `The day goes on in the day's chat.`, or, where the opening of the current day was not given yet (under `claude -p`
+until a new chat asks for it), `Open a new chat and type "Morning brief".` So "Keep me updated." typed again in the chat of
+day 1 no longer moves day 2 on. A chat becomes the day's chat by "Morning brief".
+
+**The reminder.** A document promised on a call that has not come by its day gets a reminder: the service offers it as it
+offers any message, and under the RM's rule it sends it by itself when the day moves on. Claude sends none; the since line
+of the opening says what was sent, and "Show me what you sent." shows the message on record (the leads are in
+`since_sent[]` of the opening's result). Without the rule the reminder waits for the RM like any other message. The move to
+day 3 has no mail to read, so `next_day` answers at once, with no `status`.
+
+**Day 3 alone, for tests:** `/reset-opportunities proactive-3` lists what it sets up, with `confirm` it sets the five leads as
+the main days 1 and 2 and the two moves leave them, the reminder sent. Never used in a demo. Its first confirm on a service
+builds that start from the stored start of `proactive-2` (which is built first where it is not stored); in the desktop app
+the chat of the reset then opens the day's chat by a card.
+
+**To confirm in the desktop app.** Whether the chat of day 3 starts with no card from the chat of day 2, which was itself
+started by another chat; how three levels of nesting read in the sidebar; that no "Check in" is submitted on day 3; and what
+is the model's reading: "Show me what you sent." after a since line, and "Make it Wednesday." with no lead named.
+
 "Next" holds in a chat where a brief was pasted, also after a brief the RM asked for with "Show my leads":
 it reads the queue again and takes its first entry the RM has not declined (after a closing line that names an
 entry, that one). Said while a question is open (it ends the last reply) it passes that entry over for this
@@ -363,6 +397,8 @@ pull the chat names the open checklist items and, when nothing waits for the RM,
 offers. The approval of the structure is one line without its figures. Memo section 1 reads "8.10% fixed";
 section 5 gives each existing loan its lender, type, balance and monthly payment.
 
+0.21.0 (Dec 18, 2026; change request of Dec 17, 2026, the proactive demo, stage 4, day 3; **ships together with the service at 0.20.0**: the plugin before it on that service could not move the day, since it passes no chat id with `next_day`; this plugin on an older service has no day 3). (1) The hooks module: `next_day` carries the id of the chat it is called in, set after the checks of the RM's own word and whatever the model passed (where the engine gives no id, none is sent and the service decides); `/reset-opportunities proactive-3` and its confirm, with texts of its own and the card that opens the day's chat; the text of a build names each played day of the proactive demo by its number; the command's description, its hint and the listing of the plain reset name `proactive-3` beside `proactive-2`, both as starts for tests. (2) The pipeline skill: a reminder under the RM's rule is the server's send, in the call that stores the rule or when the day moves on; "Show me what you sent" also for the leads of `since_sent[]`; the refusal `not_the_days_chat`; a day said again with no lead named; a move that brings no mail answers with no `status`. (3) The pre-screen skill: the server offers a reminder also when a document promised on a call has not come by its date; `proactive-3` under "Resetting the leads". The guard does not change, and nothing new is submitted.
+
 0.20.2 (Dec 18, 2026; with the service at 0.19.2, in either order). The pre-screen skill no longer says that "the one too many" has to be taken out in IDP when more loans were read than the service counts: it repeats the service's `reason` (compare the two; no loan of the schedule is taken out), and it passes on that amounts are typed in IDP without a thousands separator.
 
 0.20.1 (Dec 18, 2026; with the service at 0.19.1, in either order). The pre-screen skill says what the service's `reason` says ends the hold on a lost loan: added in IDP, or, where the read has no field for the loan (`clears_by: "new_read"`), a new read after IDP's template got more loans. Before, it always sent the RM to IDP.
@@ -441,6 +477,9 @@ claude plugin marketplace remove menelaus-local
 
 ## 2. Update
 
+To 0.21.0: together with the service at 0.20.0, the plugin first (the older plugin on the new service cannot move the day:
+it passes no chat id with `next_day`). The stored start of `proactive-2` is made from other inputs now (its memo rows carry
+the next-step sentence), so build it once more after the deployment, then that of `proactive-3` where day 3 is tested alone.
 To 0.19.0: the plugin first, then the service to 0.18.0 (the older plugin on the new service would meet entries it does not
 know), then build the start of `proactive-2` once.
 To 0.18.0: the plugin first, then the service to 0.17.0; in either order nothing breaks.
